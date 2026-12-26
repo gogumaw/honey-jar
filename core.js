@@ -175,20 +175,48 @@ export async function makeKey(pass, salt) {
   return crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: un64(salt), iterations: 600000 },
     raw, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
 }
-export async function seal(data, key, salt) {
+const aes = raw => crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']);
+async function lockUp(bytes, key) {
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(JSON.stringify(data)));
-  return JSON.stringify({ app: 'little-things', v: 1, salt, iv: b64(iv), ct: b64(new Uint8Array(ct)) });
+  return { iv: b64(iv), ct: b64(new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, bytes))) };
+}
+const unlockBytes = (box, key) => crypto.subtle.decrypt({ name: 'AES-GCM', iv: un64(box.iv) }, key, un64(box.ct));
+
+// Two kinds of head: version 1 is only a salt, and the passcode key locks the data itself.
+// Version 2 locks the data with a random key, and keeps that key twice: once under the passcode, once under the recovery code.
+export async function seal(data, key, head) {
+  return JSON.stringify({ app: 'little-things', ...(typeof head === 'string' ? { v: 1, salt: head } : head), ...await lockUp(new TextEncoder().encode(JSON.stringify(data)), key) });
 }
 export function readBox(text) {
-  const box = JSON.parse(text);
-  if (box?.app !== 'little-things' || !box.salt || !box.iv || !box.ct) throw new Error('Not a Honey Jar backup');
+  const box = JSON.parse(text), part = x => !!x && [x.salt, x.iv, x.ct].every(y => typeof y === 'string' && y);
+  if (box?.app !== 'little-things' || !box.iv || !box.ct || !(box.v === 2 ? part(box.pw) && part(box.rec) : box.salt)) throw new Error('Not a Honey Jar backup');
   return box;
 }
-export async function open(text, key) { // throws when the passcode is wrong
+export async function open(text, key) { // throws when the key is wrong
+  return JSON.parse(new TextDecoder().decode(await unlockBytes(readBox(text), key)));
+}
+async function wrap(raw, secret) { const salt = newSalt(); return { salt, ...await lockUp(raw, await makeKey(secret, salt)) } }
+export async function protect(pass, code) { // a fresh data key every time, so an old passcode or code can't open newer data
+  const raw = crypto.getRandomValues(new Uint8Array(32)), [pw, rec] = await Promise.all([wrap(raw, pass), wrap(raw, code)]);
+  return { key: await aes(raw), head: { v: 2, pw, rec } };
+}
+export async function unlock(text, secret, byCode = false) { // throws when the passcode or code is wrong
   const box = readBox(text);
-  const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: un64(box.iv) }, key, un64(box.ct));
-  return JSON.parse(new TextDecoder().decode(pt));
+  if (box.v !== 2) { if (byCode) throw new Error('No recovery code'); const key = await makeKey(secret, box.salt); return { data: await open(text, key), key, head: box.salt } }
+  const w = byCode ? box.rec : box.pw, key = await aes(await unlockBytes(w, await makeKey(secret, w.salt)));
+  return { data: await open(text, key), key, head: { v: 2, pw: box.pw, rec: box.rec } };
+}
+
+// Recovery code: 23 random characters (115 bits) and one that catches typing mistakes. No I, L, O or U, which are easy to mix up.
+const ABC = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+const check = s => ABC[[...s].reduce((t, c, i) => (t + (ABC.indexOf(c) + 1) * (2 * i + 1)) % 32, 0)];
+export function newCode() {
+  const s = Array.from(crypto.getRandomValues(new Uint8Array(23)), x => ABC[x % 32]).join('');
+  return (s + check(s)).match(/.{4}/g).join('-');
+}
+export function readCode(text) { // the tidy form that was shown, or '' if it was mistyped
+  const s = text.toUpperCase().replace(/[^0-9A-Z]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
+  return s.length === 24 && [...s].every(c => ABC.includes(c)) && check(s.slice(0, 23)) === s[23] ? s.match(/.{4}/g).join('-') : '';
 }
 
 export const blank = name => ({ v: 1, name, since: '', cycleOn: false, fertileOn: false, periods: [], notes: {}, logs: {}, customs: [], foods: [], things: [], wishes: [], dates: [], bodyOn: false, body: { height: '', born: '', expecting: false }, weighs: [] });

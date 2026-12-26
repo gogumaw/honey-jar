@@ -11,7 +11,7 @@ const FOOD = ['Loves', 'Okay', 'Avoid', 'Allergy'], THING = ['Loves', 'Dislikes'
 // Each kind of wish moves through three steps, saved as '0', '1' and '2'.
 const WISH = { Gift: { many: 'Gifts', icon: 'gift', steps: ['Idea', 'Bought', 'Given'] }, Place: { many: 'Places', icon: 'place', steps: ['Wants to go', 'Planned', 'Been'] }, 'To do': { many: 'To do', icon: 'todo', steps: ['Wants to do', 'Planned', 'Done'] } };
 
-let d = null, key = null, salt = null, isDemo = false, tab = 'today', month = null, q = '', kind = 'All', hiddenAt = 0, chartKey = 'weight', chartAt = -1, sel = 0, queue = Promise.resolve();
+let d = null, key = null, head = null, isDemo = false, tab = 'today', month = null, q = '', kind = 'All', hiddenAt = 0, chartKey = 'weight', chartAt = -1, sel = 0, queue = Promise.resolve();
 const today = () => C.localToday();
 const stored = () => { try { return localStorage.getItem(STORE) } catch { return null } };
 
@@ -19,8 +19,8 @@ const stored = () => { try { return localStorage.getItem(STORE) } catch { return
 function save() {
   render();
   if (isDemo) return;
-  const copy = structuredClone(d), k = key, s = salt;
-  queue = queue.then(async () => localStorage.setItem(STORE, await C.seal(copy, k, s)))
+  const copy = structuredClone(d), k = key, h = head;
+  queue = queue.then(async () => localStorage.setItem(STORE, await C.seal(copy, k, h)))
     .catch(() => toast('Could not save. Your phone may be out of space.'));
   return queue;
 }
@@ -37,7 +37,7 @@ function change(msg, fn) { // every edit goes through here, so every edit can be
 
 /* ---- lock and first run ---- */
 function lock() {
-  d = key = salt = null; isDemo = false; q = ''; kind = 'All'; tab = 'today';
+  d = key = head = null; isDemo = false; q = ''; kind = 'All'; tab = 'today';
   $('#sheet').close(); $('#toast').hidden = true; $('nav').hidden = true; $('#gear').hidden = true;
   $('#title').textContent = 'Honey Jar'; $('#sub').textContent = '';
   if (document.documentElement.dataset.demo) return startDemo();
@@ -52,14 +52,14 @@ function setupView() {
   <form id="setup"><label for="who">Her name or nickname</label><input id="who" required maxlength="40" autocomplete="off">
   ${passField('p1', 'Choose a passcode (8 or more characters)', 'new-password', 8)}<p class="small">Three random words are strong and easy to remember.</p>${passField('p2', 'Type it again', 'new-password')}
   <p class="err" role="alert"></p><button class="main">Create</button></form>
-  <p class="small">The passcode encrypts everything. It can't be reset, so if you forget it the data is gone.</p>
+  <p class="small">The passcode encrypts everything. Next you will get a recovery code, in case you forget it. Without either one, the data is gone.</p>
   <div class="acts"><button id="demo" type="button">Try it with made-up data</button><button id="restore" type="button">Restore a backup</button></div></section>`;
   $('#setup').onsubmit = async e => {
     e.preventDefault(); const f = e.target, weak = weakPass($('#p1').value);
     if (weak) return f.querySelector('.err').textContent = weak;
     if ($('#p1').value !== $('#p2').value) return f.querySelector('.err').textContent = 'The passcodes don\'t match.';
     busy(f, true); const name = $('#who').value.trim() || 'Her';
-    try { salt = C.newSalt(); key = await C.makeKey($('#p1').value, salt); d = C.blank(name); navigator.storage?.persist?.().catch(() => {}); enter(); await save() }
+    try { const pass = $('#p1').value; head = C.newSalt(); key = await C.makeKey(pass, head); d = C.blank(name); navigator.storage?.persist?.().catch(() => {}); enter(); await save(); codeSheet(pass, 'Save your recovery code', 'If you ever forget your passcode, this code lets you choose a new one.', 'Recovery code is on') }
     catch { f.querySelector('.err').textContent = 'This browser can\'t encrypt here. Open the app over https.'; busy(f, false) }
   };
   $('#demo').onclick = startDemo; $('#restore').onclick = pickBackup;
@@ -67,13 +67,58 @@ function setupView() {
 function startDemo() { isDemo = true; d = C.demo(today()); enter() }
 function unlockView() {
   app.innerHTML = `<section class="gate"><h2>Welcome back</h2><form id="unlock">${passField('p1', 'Passcode', 'current-password')}
-  <p class="err" role="alert"></p><button class="main">Unlock</button></form></section>`;
+  <p class="err" role="alert"></p><button class="main">Unlock</button></form><div class="acts"><button id="forgot" type="button">Forgot passcode?</button></div></section>`;
+  $('#forgot').onclick = () => forgotView();
   $('#unlock').onsubmit = async e => {
-    e.preventDefault(); const f = e.target; busy(f, true);
-    try { const t = stored(), s = C.readBox(t).salt, k = await C.makeKey($('#p1').value, s); let data; try { data = await C.open(t, k) } catch { throw 0 }
-      try { d = clean(data) } catch { f.querySelector('.err').textContent = 'The saved data is damaged. Restore a backup in a fresh install.'; return busy(f, false) }
-      key = k; salt = s; enter() }
-    catch { f.querySelector('.err').textContent = 'That passcode didn\'t work.'; busy(f, false); $('#p1').select() }
+    e.preventDefault(); const f = e.target; busy(f, true); let got;
+    try { got = await C.unlock(stored(), $('#p1').value) }
+    catch { f.querySelector('.err').textContent = 'That passcode didn\'t work.'; busy(f, false); return $('#p1').select() }
+    try { d = clean(got.data) } catch { f.querySelector('.err').textContent = 'The saved data is damaged. Tap Forgot passcode to restore a backup.'; return busy(f, false) }
+    key = got.key; head = got.head; enter();
+  };
+}
+function forgotView(code = '') { // with a code, choose a new passcode; without one, a backup or a fresh start
+  let has = false; try { has = !!C.readBox(stored()).rec } catch { }
+  app.innerHTML = `<section class="gate"><h2>${code ? 'Choose a new passcode' : 'Forgot your passcode?'}</h2>${has ? `<p>${code ? 'Your code worked. Now choose a passcode you will remember.' : 'Type your newest recovery code and choose a new passcode. Nothing will be lost.'}</p><form id="recover">
+  <div${code ? ' hidden' : ''}><label for="rc">Recovery code</label><input id="rc" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="60" value="${esc(code)}" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX"></div>
+  ${passField('p1', 'New passcode (8 or more characters)', 'new-password', 8)}${passField('p2', 'Type it again', 'new-password')}<p class="err" role="alert"></p><button class="main">Save new passcode</button></form>` : '<p>No recovery code was set up on this phone, so the passcode can\'t be reset. You can restore a backup if you remember the passcode or recovery code it was made with.</p>'}
+  <div class="acts"><button id="back" type="button">Back</button><button id="restore" type="button">Restore a backup</button><button id="fresh" type="button" class="bad">Erase and start again</button></div></section>`;
+  $('#back').onclick = unlockView; $('#restore').onclick = pickBackup; $('#fresh').onclick = eraseAll;
+  if (has) $('#recover').onsubmit = async e => {
+    e.preventDefault(); const f = e.target, err = f.querySelector('.err'), right = C.readCode($('#rc').value), pass = $('#p1').value, weak = weakPass(pass);
+    if (!right) return err.textContent = 'Check the code. It has 24 letters and numbers.';
+    if (weak) return err.textContent = weak;
+    if (pass !== $('#p2').value) return err.textContent = 'The passcodes don\'t match.';
+    busy(f, true); err.textContent = '';
+    try {
+      const got = await C.unlock(stored(), right, true), data = clean(got.data), safe = await C.protect(pass, right);
+      d = data; key = safe.key; head = safe.head; enter(); await save(); // the old code still works until the new one is confirmed
+      codeSheet(pass, 'Save your new recovery code', 'You used your old code, so here is a new one for next time. The old code keeps working on this phone until you confirm.', 'New passcode and code saved');
+    } catch { err.textContent = 'That code didn\'t work. If you have more than one, use the newest.'; busy(f, false) }
+  };
+}
+const eraseAll = () => confirmSheet('Erase everything?', 'This deletes all data on this phone and can\'t be undone. Saved backup files are not affected.', 'Erase', async () => { await queue; localStorage.removeItem(STORE); localStorage.removeItem(LATER); lock() });
+
+/* ---- recovery code ---- */
+const LATER = STORE + '-code-later';
+function codeSheet(pass, title, text, done) { // nothing changes until the person says the code is saved
+  const code = C.newCode();
+  const el = sheet(title, [], {}, () => {}, null, `<p>${text}</p><p class="code" data-code>${code.split('-').map(x => `<span>${x}</span>`).join(' ')}</p><div class="acts"><button type="button" id="copy">Copy code</button></div>
+  <p class="small">Keep it in a password manager or on paper, not in the same place as your backups. Anyone with this code and your phone or a backup can open everything. It won't be shown again.</p>
+  <label class="check"><input id="kept" type="checkbox"> I have saved this code</label><p class="err" role="alert"></p><div class="acts"><button class="main" type="submit">Finish</button></div>`);
+  el.querySelector('#copy').onclick = async e => { const b = e.target; try { await navigator.clipboard.writeText(code); b.textContent = 'Copied' } catch { getSelection().selectAllChildren(el.querySelector('.code')); b.textContent = 'Press and hold to copy' } };
+  el.querySelector('form').onsubmit = async e => {
+    e.preventDefault(); if (!el.querySelector('#kept').checked) return el.querySelector('.err').textContent = 'Save the code first, then tick the box.';
+    const b = el.querySelector('.main'); b.disabled = true; const safe = await C.protect(pass, code); if (!d) return;
+    key = safe.key; head = safe.head; el.close(); await save(); toast(done);
+  };
+}
+function setCode() { // ask for the passcode, so someone holding an unlocked phone can't make their own code
+  const el = sheet(head?.rec ? 'Get a new recovery code' : 'Set up a recovery code', [], {}, () => {}, null, `<p>${head?.rec ? 'This replaces your current code on this phone.' : 'If you forget your passcode, this code lets you choose a new one.'}</p>${passField('n1', 'Your current passcode', 'current-password')}<p class="err" role="alert"></p><div class="acts"><button class="main" type="submit">Show my code</button></div>`);
+  el.querySelector('form').onsubmit = async e => {
+    e.preventDefault(); const b = el.querySelector('.main'), pass = el.querySelector('#n1').value; b.disabled = true;
+    try { await queue; await C.unlock(stored(), pass) } catch { b.disabled = false; return el.querySelector('.err').textContent = 'That passcode didn\'t work.' }
+    if (!d) return; el.close(); codeSheet(pass, 'Save your recovery code', 'Use this if you ever forget your passcode.', 'Recovery code is on');
   };
 }
 
@@ -310,6 +355,7 @@ const V = {
     ${d.since && cyc ? `<section><h2>Cycle</h2><p class="empty">Day ${s.day} of about ${s.cycle}. ${guess(s)}</p></section>` : ''}
     ${no.length ? `<p class="warn"><b>Allergy:</b> ${no.map(f => esc(f.name)).join(', ')}</p>` : ''}
     ${occ ? `<button class="occ" data-gifts>${G.icon('gift')}<span><b>${esc(occ.name)}: ${when(occ.date).toLowerCase()}</b>${occ.ideas + occ.bought ? [occ.ideas && `${plural(occ.ideas, 'gift idea')} saved`, occ.bought && `${plural(occ.bought, 'gift')} bought`].filter(Boolean).join(', ') : 'No gift ideas saved yet'}</span></button>` : ''}
+    ${!isDemo && !head?.rec && !localStorage.getItem(LATER) ? '<section class="odd"><h3>In case you forget your passcode</h3><p>Set up a recovery code now. It can\'t be added after you forget.</p><div class="acts"><button class="main" data-setcode>Set it up</button><button data-later>Not now</button></div></section>' : ''}
     <section><h2>Coming up</h2><ul>${up.slice(0, 4).map(x => x[1]).join('')}</ul>${up.length ? '' : empty('No dates yet.')}</section>
     ${loves || gift || out ? `<section><h2>Ideas for you</h2><ul>${loves ? row('food', loves.id, `Get her ${loves.name}`, '', loves.had.length ? `Last had ${fmt(loves.had.at(-1))}. ${loves.note}` : loves.note) : ''}${gift ? row('wish', gift.id, `Gift: ${gift.text}`, '', [gift.detail, gift.note].filter(Boolean).join(' · ')) : ''}${out ? row('wish', out.id, `${out.type === 'Place' ? 'Take her to' : 'Do together'}: ${out.text}`, '', out.note) : ''}</ul></section>` : ''}
     <div class="acts"><button data-add="food">Add food</button><button data-add="thing">Add detail</button><button data-add="wish">Add wish</button><button data-add="date">Add date</button></div>`;
@@ -426,11 +472,11 @@ function daySheet(day) {
 function settings() {
   const el = sheet('Settings', [['name', 'Her name or nickname', 'text', 1], ['cycleOn', 'Cycle tracking (she knows and agrees)', 'check'], ['fertileOn', 'Show fertile days and chance of pregnancy (she agrees)', 'check'], ['bodyOn', 'Body measurements (she wants this)', 'check']], d,
     v => change('Saved', () => Object.assign(d, v)), null,
-    `<div class="acts"><button type="button" data-s="lock">${document.documentElement.dataset.demo ? 'Reset the demo' : isDemo ? 'Leave the demo' : 'Lock now'}</button>${isDemo ? '' : '<button type="button" data-s="backup">Save a backup</button><button type="button" data-s="restore">Restore a backup</button><button type="button" data-s="pass">Change passcode</button><button type="button" class="bad" data-s="cyc">Delete cycle data</button><button type="button" class="bad" data-s="bod">Delete body data</button><button type="button" class="bad" data-s="wipe">Erase everything</button>'}</div>`);
-  const go = { lock: () => queue.then(lock), backup, restore: pickBackup, pass: changePass,
+    `<div class="acts"><button type="button" data-s="lock">${document.documentElement.dataset.demo ? 'Reset the demo' : isDemo ? 'Leave the demo' : 'Lock now'}</button>${isDemo ? '' : '<button type="button" data-s="backup">Save a backup</button><button type="button" data-s="restore">Restore a backup</button><button type="button" data-s="pass">Change passcode</button><button type="button" data-s="code">' + (head?.rec ? 'New recovery code' : 'Set up recovery code') + '</button><button type="button" class="bad" data-s="cyc">Delete cycle data</button><button type="button" class="bad" data-s="bod">Delete body data</button><button type="button" class="bad" data-s="wipe">Erase everything</button>'}</div>`);
+  const go = { lock: () => queue.then(lock), backup, restore: pickBackup, pass: changePass, code: setCode,
     bod: () => change('Body data deleted', () => { const x = C.blank(''); d.body = x.body; d.weighs = []; d.bodyOn = false }),
     cyc: () => change('Cycle data deleted', () => { d.periods = []; d.notes = {}; d.logs = {}; d.customs = []; d.cycleOn = d.fertileOn = false }),
-    wipe: () => confirmSheet('Erase everything?', 'This deletes all data on this phone and can\'t be undone. Saved backup files are not affected.', 'Erase', async () => { await queue; localStorage.removeItem(STORE); lock() }) };
+    wipe: eraseAll };
   el.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { el.close(); go[b.dataset.s]() });
 }
 function confirmSheet(title, text, yes, fn) {
@@ -439,7 +485,7 @@ function confirmSheet(title, text, yes, fn) {
 }
 async function backup() {
   await queue;
-  await share(new File([stored()], `honey-jar-${today()}.json`, { type: 'application/json' }), 'Backup saved. It needs your passcode to open.');
+  await share(new File([stored()], `honey-jar-${today()}.json`, { type: 'application/json' }), head?.rec ? 'Backup saved. It opens with your passcode or recovery code.' : 'Backup saved. It needs your passcode to open.');
 }
 async function share(file, done) {
   if (window.Native) { window.onSaved = ok => { if (ok) toast(done) }; return Native.save(file.name, file.type, await file.text()) } // Android app
@@ -451,23 +497,30 @@ async function share(file, done) {
 function pickBackup() {
   const i = document.createElement('input'); i.type = 'file'; i.accept = '.json,application/json';
   i.onchange = async () => {
-    let text, box; try { text = await i.files[0].text(); box = C.readBox(text) } catch { return toast('That isn\'t a Honey Jar backup.') }
-    const el = sheet('Restore a backup', [], {}, () => {}, null, `<p>${stored() ? 'This replaces what is on this phone now.' : 'Everything in the backup will be loaded onto this phone.'}</p><label for="bp">Passcode for this backup</label><input id="bp" type="password" autocomplete="off"><p class="err" role="alert"></p><div class="acts"><button class="main" type="submit">Restore</button></div>`);
+    let text; try { text = await i.files[0].text(); C.readBox(text) } catch { return toast('That isn\'t a Honey Jar backup.') }
+    const el = sheet('Restore a backup', [], {}, () => {}, null, `<p>${stored() ? 'This replaces what is on this phone now.' : 'Everything in the backup will be loaded onto this phone.'}</p><label for="bp">Passcode or recovery code for this backup</label><input id="bp" type="password" autocomplete="off"><p class="err" role="alert"></p><div class="acts"><button class="main" type="submit">Restore</button></div>`);
     el.querySelector('form').onsubmit = async e => {
       e.preventDefault();
-      try { const k = await C.makeKey(el.querySelector('#bp').value, box.salt), data = clean(await C.open(text, k)); await queue; localStorage.setItem(STORE, text); d = data; key = k; salt = box.salt; isDemo = false; el.close(); enter(); toast('Backup restored') }
-      catch { el.querySelector('.err').textContent = 'That didn\'t open. Check the passcode, or the file may be damaged. Nothing was changed.' }
+      const typed = el.querySelector('#bp').value, b = el.querySelector('.main'); b.disabled = true;
+      try {
+        let got, code = ''; try { got = await C.unlock(text, typed) } catch { code = C.readCode(typed); if (!code) throw 0; got = await C.unlock(text, code, true) }
+        const data = clean(got.data); await queue; localStorage.setItem(STORE, text); el.close();
+        if (code) { lock(); return forgotView(code) } // opened with the code, so a new passcode is needed
+        d = data; key = got.key; head = got.head; isDemo = false; enter(); toast('Backup restored');
+      }
+      catch { el.querySelector('.err').textContent = 'That didn\'t open. Check the passcode or code, or the file may be damaged. Nothing was changed.'; b.disabled = false }
     };
   };
   i.click();
 }
 function changePass() {
-  const el = sheet('Change passcode', [], {}, () => {}, null, `${passField('n1', 'New passcode (8 or more characters)', 'new-password', 8)}${passField('n2', 'Type it again', 'new-password')}<p class="err" role="alert"></p><div class="acts"><button class="main" type="submit">Change</button></div><p class="small">Older backups still open with the old passcode.</p>`);
+  const el = sheet('Change passcode', [], {}, () => {}, null, `${passField('n1', 'New passcode (8 or more characters)', 'new-password', 8)}${passField('n2', 'Type it again', 'new-password')}<p class="err" role="alert"></p><div class="acts"><button class="main" type="submit">Change</button></div><p class="small">${head?.rec ? 'You will get a new recovery code too. ' : ''}Older backups still open with the passcode and code you had when you made them.</p>`);
   el.querySelector('form').onsubmit = async e => {
     e.preventDefault(); const a = el.querySelector('#n1').value, weak = weakPass(a);
     if (weak) return el.querySelector('.err').textContent = weak;
     if (a !== el.querySelector('#n2').value) return el.querySelector('.err').textContent = 'The passcodes don\'t match.';
-    const s = C.newSalt(), k = await C.makeKey(a, s); if (!d) return; salt = s; key = k; el.close(); await save(); toast('Passcode changed');
+    if (head?.rec) { el.close(); return codeSheet(a, 'Save your new recovery code', 'Your new passcode starts working when you finish this step. Until then, the old passcode and code still work.', 'Passcode and recovery code changed') }
+    const s = C.newSalt(), k = await C.makeKey(a, s); if (!d) return; head = s; key = k; el.close(); await save(); toast('Passcode changed');
   };
 }
 
@@ -484,6 +537,8 @@ app.onclick = e => {
   if (x.tab) { q = ''; kind = 'All'; enter(x.tab) }
   else if (x.pick) goTo(+x.pick, true);
   else if (x.phase) { const s = C.cycleStats(d.periods, today()); for (let n = 1; n <= span(s); n++) if (C.phaseOf(n, s) === x.phase) { goTo(n, true); break } }
+  else if ('setcode' in x) setCode();
+  else if ('later' in x) { localStorage.setItem(LATER, '1'); render() }
   else if ('feels' in x) feelSheet();
   else if ('hormones' in x) hormoneSheet();
   else if ('gifts' in x) { q = ''; kind = 'Gift'; enter('wish') }
@@ -507,7 +562,7 @@ app.onclick = e => {
 app.oninput = e => { if (e.target.id !== 'q') return; q = e.target.value; const p = e.target.selectionStart; render(); const i = $('#q'); i.focus(); i.setSelectionRange(p, p) };
 document.addEventListener('visibilitychange', () => { // hide in the app switcher, lock after a minute away
   document.body.classList.toggle('veil', document.hidden);
-  if (document.hidden) hiddenAt = Date.now(); else if (key && Date.now() - hiddenAt > 60000) queue.then(lock); else if (d) render();
+  if (document.hidden) hiddenAt = Date.now(); else if (key && Date.now() - hiddenAt > ($('#sheet[open] [data-code]') ? 300000 : 60000)) queue.then(lock); else if (d) render();
 });
 lock();
 window.onBack = () => { // Android back button: true means handled here
