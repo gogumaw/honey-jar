@@ -146,7 +146,7 @@ export function milestones(since, until) {
 }
 
 /* ---- calendar file: milestones and dates only, never cycle or food data ---- */
-const icsText = t => t.replace(/[\\;,]/g, c => '\\' + c).replace(/\r?\n/g, '\\n');
+const icsText = t => t.replace(/[\\;,]/g, c => '\\' + c).replace(/\r\n|\r|\n/g, '\\n');
 function fold(line) { // the format allows 75 bytes a line
   const out = []; let cur = '', size = 0;
   for (const c of line) { const n = new TextEncoder().encode(c).length; if (size + n > 73) { out.push(cur); cur = ' '; size = 1 } cur += c; size += n }

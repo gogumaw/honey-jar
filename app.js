@@ -1,6 +1,7 @@
 import * as C from './core.js';
 import * as G from './visuals.js';
 import * as B from './body.js';
+import { clean, weakPass } from './clean.js';
 const STORE = 'little-things', $ = s => document.querySelector(s), app = $('#app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const uid = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), x => x.toString(16).padStart(2, '0')).join('');
@@ -43,18 +44,19 @@ function lock() {
   stored() ? unlockView() : setupView();
 }
 function enter(tabName = 'today') { d = C.upgrade(d); tab = tabName; sel = 0; month = today().slice(0, 7); $('nav').hidden = false; $('#gear').hidden = false; render(); scrollTo(0, 0) }
-const passField = (id, label, ac) => `<label for="${id}">${label}</label><input id="${id}" type="password" autocomplete="${ac}" required minlength="6">`;
+const passField = (id, label, ac, min = 6) => `<label for="${id}">${label}</label><input id="${id}" type="password" autocomplete="${ac}" required minlength="${min}">`;
 function busy(form, on) { const b = form.querySelector('.main'); b.disabled = on }
 function setupView() {
   app.innerHTML = `<section class="gate"><h2>Remember the little things</h2>
   <p>Favourite foods, dates and what makes her happy, kept on this phone only.</p>
   <form id="setup"><label for="who">Her name or nickname</label><input id="who" required maxlength="40" autocomplete="off">
-  ${passField('p1', 'Choose a passcode (6 or more characters)', 'new-password')}${passField('p2', 'Type it again', 'new-password')}
+  ${passField('p1', 'Choose a passcode (8 or more characters)', 'new-password', 8)}<p class="small">Three random words are strong and easy to remember.</p>${passField('p2', 'Type it again', 'new-password')}
   <p class="err" role="alert"></p><button class="main">Create</button></form>
   <p class="small">The passcode encrypts everything. It can't be reset, so if you forget it the data is gone.</p>
   <div class="acts"><button id="demo" type="button">Try it with made-up data</button><button id="restore" type="button">Restore a backup</button></div></section>`;
   $('#setup').onsubmit = async e => {
-    e.preventDefault(); const f = e.target;
+    e.preventDefault(); const f = e.target, weak = weakPass($('#p1').value);
+    if (weak) return f.querySelector('.err').textContent = weak;
     if ($('#p1').value !== $('#p2').value) return f.querySelector('.err').textContent = 'The passcodes don\'t match.';
     busy(f, true); const name = $('#who').value.trim() || 'Her';
     try { salt = C.newSalt(); key = await C.makeKey($('#p1').value, salt); d = C.blank(name); navigator.storage?.persist?.().catch(() => {}); enter(); await save() }
@@ -68,7 +70,9 @@ function unlockView() {
   <p class="err" role="alert"></p><button class="main">Unlock</button></form></section>`;
   $('#unlock').onsubmit = async e => {
     e.preventDefault(); const f = e.target; busy(f, true);
-    try { const t = stored(), s = C.readBox(t).salt, k = await C.makeKey($('#p1').value, s); d = await C.open(t, k); key = k; salt = s; enter() }
+    try { const t = stored(), s = C.readBox(t).salt, k = await C.makeKey($('#p1').value, s); let data; try { data = await C.open(t, k) } catch { throw 0 }
+      try { d = clean(data) } catch { f.querySelector('.err').textContent = 'The saved data is damaged. Restore a backup in a fresh install.'; return busy(f, false) }
+      key = k; salt = s; enter() }
     catch { f.querySelector('.err').textContent = 'That passcode didn\'t work.'; busy(f, false); $('#p1').select() }
   };
 }
@@ -451,16 +455,17 @@ function pickBackup() {
     const el = sheet('Restore a backup', [], {}, () => {}, null, `<p>${stored() ? 'This replaces what is on this phone now.' : 'Everything in the backup will be loaded onto this phone.'}</p><label for="bp">Passcode for this backup</label><input id="bp" type="password" autocomplete="off"><p class="err" role="alert"></p><div class="acts"><button class="main" type="submit">Restore</button></div>`);
     el.querySelector('form').onsubmit = async e => {
       e.preventDefault();
-      try { const k = await C.makeKey(el.querySelector('#bp').value, box.salt), data = await C.open(text, k); await queue; localStorage.setItem(STORE, text); d = data; key = k; salt = box.salt; isDemo = false; el.close(); enter(); toast('Backup restored') }
-      catch { el.querySelector('.err').textContent = 'That passcode didn\'t open the backup.' }
+      try { const k = await C.makeKey(el.querySelector('#bp').value, box.salt), data = clean(await C.open(text, k)); await queue; localStorage.setItem(STORE, text); d = data; key = k; salt = box.salt; isDemo = false; el.close(); enter(); toast('Backup restored') }
+      catch { el.querySelector('.err').textContent = 'That didn\'t open. Check the passcode, or the file may be damaged. Nothing was changed.' }
     };
   };
   i.click();
 }
 function changePass() {
-  const el = sheet('Change passcode', [], {}, () => {}, null, `${passField('n1', 'New passcode (6 or more characters)', 'new-password')}${passField('n2', 'Type it again', 'new-password')}<p class="err" role="alert"></p><div class="acts"><button class="main" type="submit">Change</button></div><p class="small">Older backups still open with the old passcode.</p>`);
+  const el = sheet('Change passcode', [], {}, () => {}, null, `${passField('n1', 'New passcode (8 or more characters)', 'new-password', 8)}${passField('n2', 'Type it again', 'new-password')}<p class="err" role="alert"></p><div class="acts"><button class="main" type="submit">Change</button></div><p class="small">Older backups still open with the old passcode.</p>`);
   el.querySelector('form').onsubmit = async e => {
-    e.preventDefault(); const a = el.querySelector('#n1').value;
+    e.preventDefault(); const a = el.querySelector('#n1').value, weak = weakPass(a);
+    if (weak) return el.querySelector('.err').textContent = weak;
     if (a !== el.querySelector('#n2').value) return el.querySelector('.err').textContent = 'The passcodes don\'t match.';
     const s = C.newSalt(), k = await C.makeKey(a, s); if (!d) return; salt = s; key = k; el.close(); await save(); toast('Passcode changed');
   };
