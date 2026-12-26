@@ -146,12 +146,22 @@ function cycleTop(s) {
 }
 const labelOf = id => d.customs.find(x => x.id === id)?.label || G.GROUPS.flatMap(g => g[1]).find(x => x[0] === id)?.[1];
 const LEVEL = ['', 'Light', 'Medium', 'Strong'];
+const feel = p => `<dl class="feel"><dt>Mood</dt><dd>${p[2]}</dd><dt>Body</dt><dd>${p[3]}</dd><dt>For you</dt><dd>${p[4]}</dd></dl>`;
+function chanceCard(n, s) { // only when she has agreed to fertile days
+  if (!d.fertileOn) return '';
+  if (n > s.cycle) return `<div class="chance"><h3>Chance of pregnancy</h3><p>Her period is later than estimated, so dates can't show this. If pregnancy is possible, take a test.</p></div>`;
+  const c = Math.round(C.chance(n, s) * 100);
+  return `<div class="chance"><h3>Chance of pregnancy</h3><strong>${c < 5 ? 'Under 5%' : `About ${c}%`}</strong><p>${c < 5 ? 'Low, but never zero. ' : ''}From having unprotected sex once on this day.</p><p class="small">Averaged from dates alone. If she ovulates earlier or later than expected, the real chance on this day could be up to about ${C.PEAK * 100}%. Don't use this as birth control.</p></div>`;
+}
+function feelSheet() {
+  sheet('How she may feel', [], {}, () => {}, null, `<p>Common patterns, not rules. Some people feel all of these and some feel none, so ask her.</p>${[...Object.values(G.PHASES), G.PMS].map(p => `<h3>${p[0]}</h3><p>${p[1]}</p>${feel(p)}`).join('')}`);
+}
 function about(n, s) { // the words under the wave, for the chosen day
-  const iso = C.addDays(s.last.s, n - 1), p = G.PHASES[C.phaseOf(n, s)], log = d.logs[iso] || {}, before = C.patterns(d.periods, d.logs, s.last, n).filter(x => labelOf(x.id)).slice(0, 4);
-  return `<h2>Cycle day ${n}</h2><p>${p[1]}</p><p class="tip"><b>For you:</b> ${p[2]}</p>
+  const iso = C.addDays(s.last.s, n - 1), ph = C.phaseOf(n, s), p = ph === 'luteal' && n > s.cycle - 7 ? G.PMS : G.PHASES[ph], log = d.logs[iso] || {}, before = C.patterns(d.periods, d.logs, s.last, n).filter(x => labelOf(x.id)).slice(0, 4);
+  return `<h2>Cycle day ${n}</h2><p>${p[1]}</p>${feel(p)}${chanceCard(n, s)}
   ${Object.keys(log).length || d.notes[iso] ? `<h3>${iso === today() ? 'Today' : 'That day'}</h3><div class="pills">${Object.entries(log).filter(([k]) => labelOf(k)).map(([k, v]) => `<span>${G.icon(k)}${esc(labelOf(k))}, ${LEVEL[v].toLowerCase()}</span>`).join('')}</div>${d.notes[iso] ? `<p>${esc(d.notes[iso])}</p>` : ''}` : ''}
   ${before.length ? `<h3>Around this day in past cycles</h3><div class="pills">${before.map(x => `<span>${G.icon(x.id)}${esc(labelOf(x.id))}${x.times > 1 ? `, ${x.times} times` : ''}</span>`).join('')}</div>` : ''}
-  <div class="acts mid">${iso <= today() ? `<button class="main" data-day="${iso}">Log ${iso === today() ? 'today' : 'this day'}</button>` : ''}<button data-hormones>About these waves</button></div><p class="small">A typical pattern, not a measurement. Everyone is different.</p>`;
+  <div class="acts mid">${iso <= today() ? `<button class="main" data-day="${iso}">Log ${iso === today() ? 'today' : 'this day'}</button>` : ''}<button data-feels>Feelings in every phase</button><button data-hormones>About these waves</button></div><p class="small">A typical pattern, not a measurement. Everyone is different.</p>`;
 }
 function goTo(n, scroll) { // choose a day: the ring, the strip, the phase and the words all follow
   const s = C.cycleStats(d.periods, today()), N = span(s); n = Math.min(N, Math.max(1, n));
@@ -236,7 +246,7 @@ const V = {
     return `${s.last && s.day <= 90 ? cycleTop(s) : '<section class="acts"><button class="main" data-day="' + t + '">Log a period</button></section>'}<section><p class="lead">${guess(s)}${fertText(s) ? `<br>${fertText(s)}` : ''}</p><div class="mon"><button data-mon="-1" aria-label="Previous month">‹</button><h2>${fmt(first, { month: 'long', year: 'numeric' })}</h2><button data-mon="1" aria-label="Next month">›</button></div>
     <div class="cal">${['M', 'T', 'W', 'T', 'F', 'S', 'S'].map(x => `<span>${x}</span>`).join('')}${'<span></span>'.repeat(lead)}${days}</div>
     <p class="small">Tap a day to log a period, how she felt or a note. Outlined days are estimates${s.known ? ` from ${plural(s.known, 'past cycle')}` : ' based on a typical 28 days'}. Never use them for contraception or medical decisions.</p>
-    ${d.fertileOn ? `<p class="small"><i class="key"></i><b>Yellow days: higher chance of pregnancy.</b> This is a rough guess from dates alone. Pregnancy is possible on any day, including unmarked days and during a period. To avoid pregnancy, use contraception. After unprotected sex, ask a pharmacist or doctor quickly, because emergency contraception works best early.</p>` : '<div class="acts"><button data-fer>Show likely fertile days</button></div>'}</section>
+    ${d.fertileOn ? `<p class="small"><i class="key"></i><b>Yellow days: higher chance of pregnancy.</b> This is a rough guess from dates alone. Pregnancy is possible on any day, including unmarked days and during a period. To avoid pregnancy, use contraception. After unprotected sex, ask a pharmacist or doctor quickly, because emergency contraception works best early.</p>` : '<div class="acts"><button data-fer>Show chance of pregnancy</button></div>'}</section>
     <section><h2>History</h2><ul>${hist.map(p => `<li><button class="row" data-day="${p.s}"><b>${fmt(p.s, { day: 'numeric', month: 'short', year: 'numeric' })}</b><span>${p.e ? plural(C.diff(p.s, p.e) + 1, 'day') : 'End not logged'}</span></button></li>`).join('')}</ul>${hist.length ? '' : empty('Nothing logged yet.')}</section>`;
   },
   food() { return listView('foods', FOOD, x => x.name, 'food', 'What does she love to eat? Add the first one.',
@@ -302,7 +312,7 @@ function daySheet(day) {
 
 /* ---- settings and backup ---- */
 function settings() {
-  const el = sheet('Settings', [['name', 'Her name or nickname', 'text', 1], ['cycleOn', 'Cycle tracking (she knows and agrees)', 'check'], ['fertileOn', 'Show likely fertile days (she agrees)', 'check']], d,
+  const el = sheet('Settings', [['name', 'Her name or nickname', 'text', 1], ['cycleOn', 'Cycle tracking (she knows and agrees)', 'check'], ['fertileOn', 'Show fertile days and chance of pregnancy (she agrees)', 'check']], d,
     v => change('Saved', () => Object.assign(d, v)), null,
     `<div class="acts"><button type="button" data-s="lock">${document.documentElement.dataset.demo ? 'Reset the demo' : isDemo ? 'Leave the demo' : 'Lock now'}</button>${isDemo ? '' : '<button type="button" data-s="backup">Save a backup</button><button type="button" data-s="restore">Restore a backup</button><button type="button" data-s="pass">Change passcode</button><button type="button" class="bad" data-s="cyc">Delete cycle data</button><button type="button" class="bad" data-s="wipe">Erase everything</button>'}</div>`);
   const go = { lock: () => queue.then(lock), backup, restore: pickBackup, pass: changePass,
@@ -356,13 +366,14 @@ app.onclick = e => {
   if (x.tab) { q = ''; kind = 'All'; enter(x.tab) }
   else if (x.pick) goTo(+x.pick, true);
   else if (x.phase) { const s = C.cycleStats(d.periods, today()); for (let n = 1; n <= span(s); n++) if (C.phaseOf(n, s) === x.phase) { goTo(n, true); break } }
+  else if ('feels' in x) feelSheet();
   else if ('hormones' in x) hormoneSheet();
   else if ('gifts' in x) { q = ''; kind = 'Gift'; enter('wish') }
   else if (x.step) { const w = d.wishes.find(w => w.id === x.step), to = String(+w.step + 1); change(`Moved to ${WISH[w.type].steps[to].toLowerCase()}`, () => { d.wishes.find(w => w.id === x.step).step = to }) }
   else if (x.edit) edit[x.edit](x.id);
   else if (x.add) edit[x.add]();
   else if (x.day) daySheet(x.day);
-  else if ('fer' in x) confirmSheet('Show likely fertile days?', 'This marks the days when pregnancy is more likely. Check that she is comfortable with it being here. It is only an estimate and can\'t be used to prevent pregnancy.', 'She agrees, show them', () => change('Fertile days are on', () => { d.fertileOn = true }));
+  else if ('fer' in x) confirmSheet('Show chance of pregnancy?', 'This marks the days when pregnancy is more likely and shows an estimated percentage for each day. Check that she is comfortable with it being here. It is only an estimate and can\'t be used to prevent pregnancy.', 'She agrees, show them', () => change('Chance of pregnancy is on', () => { d.fertileOn = true }));
   else if (x.kind) { kind = x.kind; render() }
   else if (x.mon) { const [y, m] = month.split('-').map(Number); month = new Date(Date.UTC(y, m - 1 + +x.mon, 1)).toISOString().slice(0, 7); render(); app.querySelector(`[data-mon="${x.mon}"]`).focus() }
   else if (x.had) change('Saved', () => { const f = d.foods.find(f => f.id === x.had), t = today(); f.had = f.had.includes(t) ? f.had.filter(h => h !== t) : [...f.had, t] });

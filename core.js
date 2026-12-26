@@ -31,6 +31,21 @@ export function fertile(s, today) {
   return [s.last.s, ...(today <= s.next ? [s.next] : [])].map(x => ({ from: addDays(x, a - 1), to: addDays(x, b - 1) }));
 }
 
+// Chance of pregnancy from unprotected sex once on cycle day n, from 0 to 1.
+// Wilcox 1995 (NEJM 333:1517): about 10% five days before ovulation, rising to 33% on the day. The days between are a straight line.
+// Dates can't show the real ovulation day, so this averages over the days it could be. The spread is from Bull 2019
+// (npj Digit Med 2:83): the time from ovulation to a period varies by about 2.4 days, on top of how much her cycles vary.
+export const PEAK = .33;
+function ovulationOdds(s) {
+  const vary = s.known < 3 ? 3.2 : Math.max(2, (s.long - s.short) / 2), sd = Math.hypot(2.4, vary), mid = s.cycle - 13, w = [];
+  for (let o = 6; o <= s.cycle + 25; o++) w[o] = Math.exp(-(((o - mid) / (sd * (o > mid ? 1.19 : .81))) ** 2) / 2); // late is more common than early; shape fitted to Wilcox 2000 (BMJ 321:1259)
+  const sum = w.reduce((a, b) => a + b, 0);
+  return w.map(x => x / sum);
+}
+const over = (n, s, value) => { const w = ovulationOdds(s); let t = 0; for (let k = 0; k <= 5; k++) t += (w[n + k] || 0) * value(k); return t };
+export const inWindow = (n, s) => over(n, s, () => 1);
+export const chance = (n, s) => over(n, s, k => PEAK - (PEAK - .1) * k / 5);
+
 // Phases are estimated from her usual cycle: ovulation is taken as 14 days before the next period.
 const ovulation = s => Math.max(s.length + 3, s.cycle - 14);
 export function phaseOf(n, s) {

@@ -32,12 +32,14 @@ export const GROUPS = [
   ['Cravings', [['sweet', 'Sweet'], ['chocolate', 'Chocolate'], ['salty', 'Salty'], ['carbs', 'Carbs'], ['spicy', 'Spicy'], ['fruit', 'Fruit']]],
   ['Symptoms', [['cramps', 'Cramps'], ['headache', 'Headache'], ['sore', 'Tender breasts'], ['bloated', 'Bloated'], ['backache', 'Backache'], ['noappetite', 'Low appetite'], ['breakout', 'Breakout']]]];
 
+// name, what is happening, mood, body, how to help
 export const PHASES = {
-  period: ['Period', 'The womb lining sheds. Cramps, tiredness and low mood are common.', 'Warmth, rest and her comfort food can help. Ask what she would like.'],
-  follicular: ['Follicular', 'Estrogen is rising. Some people feel more energetic and in a better mood.', 'A nice time to plan a date or try somewhere new.'],
-  ovulation: ['Ovulation', 'An egg is usually released around now. Some people notice mild cramps on one side.', 'Plan something together if she is up for it.'],
-  luteal: ['Luteal', 'Progesterone rises, then falls. Some people get PMS, such as cravings, tender breasts or mood changes.', 'Keep her favourite snack nearby. Listen first, and never blame her mood on hormones.']
+  period: ['Period', 'The womb lining sheds and hormones are low.', 'Low energy, or more sensitive than usual. Some feel relieved as PMS fades.', 'Cramps, backache, headache and tiredness.', 'Offer a wrapped hot water bottle, a gentle walk or her comfort food. If the pain is severe or worse than usual, suggest seeing a doctor.'],
+  follicular: ['Follicular', 'Estrogen rises as an egg gets ready.', 'Often more energetic, focused and cheerful.', 'Usually fewer symptoms, with energy building.', 'A nice time to plan a date or try somewhere new.'],
+  ovulation: ['Ovulation', 'An egg is usually released around now.', 'Often energetic and sociable. Some notice a higher sex drive.', 'Some feel a short pain low on one side, or notice clear, stretchy discharge.', 'Plan something together if she is up for it. Pain that is severe or lasts over 3 days needs a doctor.'],
+  luteal: ['Luteal', 'Progesterone rises, then falls before the next period.', 'Steady for some, slower and quieter for others.', 'Breasts may feel fuller, with some bloating.', 'Keep plans relaxed and her favourite snack nearby.']
 };
+export const PMS = ['Before her period', 'Hormones drop in the last week or so. Many people get PMS.', 'Mood swings, irritability, or feeling anxious or low.', 'Bloating, tender breasts, tiredness, poor sleep, cravings or breakouts.', 'Listen first, and never blame her mood on hormones. If it upsets her daily life most months, a doctor can help.'];
 export const HORMONES = [
   ['estrogen', 'Estrogen', 'It rises in the first half of the cycle, peaks just before ovulation, then rises again more gently. It builds the womb lining and also affects bones, skin and mood.'],
   ['progesterone', 'Progesterone', 'It rises after ovulation and prepares the womb lining for a possible pregnancy. Without a pregnancy it drops, and a period starts.'],

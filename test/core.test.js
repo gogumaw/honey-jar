@@ -58,6 +58,14 @@ test('gift reminder picks the right date and counts', () => {
   g = C.giftFor({ ...base, since: '2025-02-10', dates: [], wishes: [] }, '2026-01-20'); a.deepEqual([g.id, g.date, g.ideas], ['since', '2026-02-10', 0]);
   a.equal(C.giftFor({ ...base, since: '2026-01-20', dates: [], wishes: [] }, '2026-01-20'), null);
 });
+test('chance of pregnancy agrees with published figures', () => {
+  const s = { cycle: 28, length: 5, known: 0, short: 28, long: 28 }, days = Array.from({ length: 28 }, (_, i) => i + 1), c = days.map(n => C.chance(n, s));
+  const top = Math.max(...c), at = c.indexOf(top) + 1;
+  a.ok(top > .085 && top < .135, `peak ${top}`); a.ok(at >= 12 && at <= 14, `day ${at}`); // Li 2015: 8.6% to 9.7% on day 13; ours errs a little high
+  const w = n => C.inWindow(n, s); // Wilcox 2000: 2% on day 4, 17% on day 7, 54% at most, 10% or more on days 6 to 21
+  a.ok(w(4) > .01 && w(4) < .06, `d4 ${w(4)}`); a.ok(w(7) > .13 && w(7) < .22, `d7 ${w(7)}`); a.ok(w(13) > .49 && w(13) < .59, `d13 ${w(13)}`); a.ok(w(21) > .1, `d21 ${w(21)}`);
+  for (const cycle of [18, 24, 28, 35, 50]) for (const known of [0, 6]) for (let n = 1; n <= cycle; n++) { const v = C.chance(n, { cycle, length: 5, known, short: cycle - 1, long: cycle + 1 }); a.ok(v >= 0 && v < .33) }
+});
 test('calendar file has reminders, escapes text and holds no private data', () => {
   const x = { ...C.demo('2026-12-25'), dates: [{ id: 'z', name: 'Dinner; her, me ' + '♥'.repeat(40), date: '2020-12-30', yearly: true }] }, { text, count } = C.calendar(x, '2026-12-25');
   a.ok(count > 5); a.ok(text.includes('SUMMARY:6 months together')); a.ok(text.includes('DTSTART;VALUE=DATE:20261230')); a.ok(text.includes('RRULE:FREQ=YEARLY'));

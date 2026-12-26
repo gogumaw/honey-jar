@@ -59,3 +59,5 @@ dialog{margin:auto auto 0;width:min(560px,100%);max-width:none;max-height:92dvh;
 .wish>.ic{width:36px;flex:none}
 .occ{display:flex;align-items:center;gap:14px;width:100%;margin-top:26px;border-radius:22px;padding:14px 18px;text-align:start;font-weight:400}.occ .ic{flex:none}.occ b{display:block;font-size:17px;overflow-wrap:anywhere}
 .adds button:nth-child(5){grid-column:1/-1}.seg button{padding:9px 6px}
+.feel{text-align:start;margin:18px 0 0;background:var(--card);border-radius:24px;padding:16px 20px;display:grid;grid-template-columns:auto 1fr;gap:10px 16px}.feel dt{font-weight:800;color:var(--honey)}.feel dd{margin:0}
+.chance{background:var(--lift);border-radius:24px;padding:18px 20px;margin-top:12px}.chance h3{margin:0}.chance strong{display:block;font-size:36px;color:var(--ovulation);margin:6px 0 0}#about .chance p{font-size:16px;margin-top:6px}#about .chance .small{font-size:14px}
