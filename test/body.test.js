@@ -18,12 +18,32 @@ test('no ranges for minors, pregnancy or missing details', () => {
   a.equal(B.canRate(p, '2026-01-01'), true); a.equal(B.canRate({ ...p, born: '2010-01-01' }, '2026-01-01'), false);
   a.equal(B.canRate({ ...p, expecting: true }, '2026-01-01'), false); a.equal(B.canRate({ ...p, height: '' }, '2026-01-01'), false);
 });
-test('ideas are safe for each result', () => {
-  const t = (...l) => B.ideas(l, p).map(x => x.join(' ')).join('\n');
-  const low = t(m('2026-01-01', 45)); a.match(low, /don't aim to lose/); a.doesNotMatch(low, /150 minutes|Small food/);
-  a.match(t(m('2026-01-01', 55)), /no need to change her weight/); a.match(t(m('2026-01-01', 64)), /Skip crash diets/); a.match(t(m('2026-01-01', 75)), /dietitian/);
-  a.match(t(m('2026-01-01', 55, { visceral: 14 })), /visceral/); a.match(t(m('2025-10-01', 60), m('2026-01-01', 56)), /down about 7%/);
+const at = (list, now) => B.ideas(list, p, now);
+test('tips fit each result', () => {
+  const one = (w, x, now) => at([m('2026-01-01', w, x)], now), has = (got, ...k) => k.forEach(x => a.ok(got.includes(x), `${x} missing from ${got}`));
+  a.deepEqual(one(45), ['under']); a.deepEqual(one(55), ['keep', 'move', 'strength']); has(one(64), 'food'); has(one(75), 'support', 'food');
+  a.deepEqual(one(55, { fat: 18 }), ['lowFat']); has(one(55, { fat: 36 }), 'tone'); has(one(55, { visceral: 14 }), 'visceral'); has(one(55, { water: 40 }), 'water');
+  has(at([m('2025-10-01', 60), m('2026-01-01', 56)]), 'loss'); has(at([m('2025-12-01', 55, { muscle: 40 }), m('2026-01-01', 55, { muscle: 38 })]), 'muscle');
+  has(at([m('2025-11-01', 55), m('2025-12-01', 55.4), m('2026-01-01', 55.2)]), 'well');
+  a.deepEqual(one(55, {}, { period: true }), ['keep', 'gentle']); a.deepEqual(one(55, {}, { period: true, unwell: true }), ['rest', 'keep']);
+  has(at([m('2025-12-20', 55), m('2026-01-01', 55.8)], { soon: true }), 'rise');
   a.equal(B.fastLoss([m('2025-01-01', 70), m('2026-01-01', 56)]), 0);
+});
+test('no combination contradicts itself', () => {
+  const sets = new Set(), used = new Set(); let n = 0;
+  for (const w of [45, 50, 55, 59, 62, 70, 73, 85]) for (const fat of ['', 15, 25, 36]) for (const visceral of ['', 5, 14]) for (const water of ['', 40, 50]) for (const muscle of ['', 30]) for (const old of [null, 1, 1.01, 1.07, .985]) for (const drop of [1, 1.1])
+    for (const period of [false, true]) for (const soon of [false, true]) for (const unwell of [false, true]) {
+      const now = m('2026-01-01', w, { fat, visceral, water, muscle }), list = old ? [m('2025-11-01', w * old, { muscle: muscle && muscle * drop }), m('2025-12-01', w * old, {}), now] : [now];
+      const got = at(list, { period, soon, unwell }), any = (...k) => k.some(x => got.includes(x)), say = `${w} ${fat} ${got}`; n++;
+      a.ok(got.length >= 1 && got.length <= 5 && new Set(got).size === got.length, say); got.forEach(k => { a.ok(B.TIPS[k], k); used.add(k) }); sets.add([...got].sort().join());
+      const last = got.findLastIndex(k => B.DOCTOR.includes(k)); a.ok(got.slice(0, last + 1).every(k => B.DOCTOR.includes(k)), 'doctor first: ' + say); a.ok(got.length <= 4 || got.every(k => B.DOCTOR.includes(k)), say);
+      if (B.bmi(w, 162) < 18.5) a.ok(any('under') && !any('food', 'tone', 'move', 'strength', 'gentle', 'keep', 'well'), say);
+      if (any('lowFat')) a.ok(!any('food', 'move', 'strength', 'keep', 'well'), say);
+      if (any('loss')) a.ok(!any('food', 'keep', 'well', 'tone'), say);
+      if (unwell) a.ok(!any('move', 'gentle', 'strength'), say);
+      a.ok(!(any('keep', 'well') && any('food', 'tone', 'support')), say);
+    }
+  a.deepEqual([...used].sort(), Object.keys(B.TIPS).sort()); console.log(`# ${n} results checked, ${used.size} tips, ${sets.size} different sets`);
 });
 test('likely typos are noticed', () => {
   a.ok(B.bigJump([m('2026-01-01', 56)], m('2026-01-10', 65))); a.equal(B.bigJump([m('2026-01-01', 56)], m('2026-01-10', 58)), null); a.equal(B.bigJump([], m('2026-01-10', 58)), null);

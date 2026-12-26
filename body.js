@@ -36,19 +36,50 @@ export function bigJump(list, m) {
   const before = byDate(list.filter(x => x.id !== m.id && x.date <= m.date)).at(-1);
   return before && diff(before.date, m.date) <= 60 && Math.abs(m.weight - before.weight) / before.weight > .1 ? before : null;
 }
-// What to do next. Each one is [title, text]. Things to see a doctor about come first.
-export function ideas(list, p) {
-  const m = byDate(list).at(-1), out = [], b = bmi(m.weight, p.height), loss = fastLoss(list), fat = m.fat && usual('fat', m, p);
-  if (loss) out.push(['Check in about the weight loss', `Her weight is down about ${loss}% within six months. If she wasn't trying to lose weight, she should see a doctor.`]);
-  if (b < BMI[0]) out.push(['Please don\'t aim to lose weight', 'Her weight is below the healthy range for her height. Regular, filling meals can help. A doctor should check this, especially if her periods have changed or eating feels stressful.']);
-  if (m.visceral > 12) out.push(['Mention visceral fat to a doctor', 'The scale puts it above its usual range. A doctor can do proper checks, such as blood pressure and blood sugar.']);
-  if (b >= BMI[2]) out.push(['Get support from a professional', 'A doctor or dietitian can check her health and help her set a goal that suits her.']);
-  if (b >= BMI[0]) {
-    out.push(['Move together', 'Aim for about 150 minutes a week of brisk walking, cycling or swimming. Start small and pick something fun.']);
-    out.push(['Build strength', 'Do squats, push-ups, weights or Pilates on two days a week. This helps keep muscle and bone strong.']);
-    if (b >= BMI[1] || fat && m.fat > fat[1]) out.push(['Small food changes', 'Add vegetables and protein to meals and swap some sweet drinks for water. Skip crash diets and don\'t cut out foods she loves.']);
-    else out.push(['Keep it steady', 'There is no need to change her weight. Regular meals, protein and good sleep are enough.']);
-  }
-  if (m.water && m.water < 45) out.push(['Drink regularly', 'Body water reads low. Scales vary a lot, so measure again at the same time of day before reading much into it.']);
-  return out;
+// Muscle down 4% or more since the highest reading in six months. Smaller changes are just the scale.
+export function muscleLoss(list) {
+  const s = byDate(list), last = s.at(-1); if (!last?.muscle) return false;
+  const top = Math.max(...s.filter(x => x.muscle && diff(x.date, last.date) <= 183).map(x => x.muscle));
+  return (top - last.muscle) / top >= .04;
+}
+// Weight has stayed within 2% for at least four weeks.
+export function steady(list) {
+  const s = byDate(list), last = s.at(-1), near = s.filter(x => diff(x.date, last.date) <= 120), w = near.map(x => x.weight);
+  return near.length > 2 && diff(near[0].date, last.date) >= 28 && (Math.max(...w) - Math.min(...w)) / Math.max(...w) <= .02;
+}
+export const TIPS = {
+  loss: ['Check in about the weight loss', 'Her weight is down 5% or more within six months. If she wasn\'t trying to lose weight, she should see a doctor.'],
+  under: ['Please don\'t aim to lose weight', 'Her weight is below the healthy range for her height. Regular, filling meals can help. A doctor should check this, especially if her periods have changed or eating feels stressful.'],
+  lowFat: ['Make sure she eats enough', 'Body fat reads below the usual range. Regular meals with enough energy matter more than extra exercise. If her periods change or stop, she should see a doctor.'],
+  visceral: ['Mention visceral fat to a doctor', 'The scale puts it above its usual range. A doctor can do proper checks, such as blood pressure and blood sugar.'],
+  support: ['Get support from a professional', 'A doctor or dietitian can check her health and help her set a goal that suits her.'],
+  rise: ['A small rise is normal now', 'Weight can go up a little just before a period, mostly from water. It usually settles afterwards.'],
+  rest: ['Rest comes first', 'You logged that she isn\'t feeling her best. Offer an early night, a warm drink or a hot water bottle, and leave exercise for another day.'],
+  muscle: ['Look after her muscle', 'Muscle reads lower than before. Protein at each meal and strength exercise on two days a week can help. Measure again in a few weeks, as scales vary.'],
+  tone: ['Strength, not weight loss', 'Her weight is healthy, but body fat reads above the usual range. Strength exercise on two days a week helps more than eating less.'],
+  food: ['Small food changes', 'Add vegetables and protein to meals and swap some sweet drinks for water. Skip crash diets and don\'t cut out foods she loves.'],
+  well: ['Going well', 'Her weight is healthy and has stayed steady for weeks. Whatever she is doing works, so nothing needs to change.'],
+  keep: ['Keep it steady', 'There is no need to change her weight. Regular meals, protein and good sleep are enough.'],
+  gentle: ['Move gently', 'During her period, a slow walk, stretching or easy yoga can feel good. Skip it if she would rather rest.'],
+  move: ['Move together', 'Aim for about 150 minutes a week of brisk walking, cycling or swimming. Start small and pick something fun.'],
+  strength: ['Build strength', 'Do squats, push-ups, weights or Pilates on two days a week. This helps keep muscle and bone strong.'],
+  water: ['Drink regularly', 'Body water reads low. Scales vary a lot, so measure again at the same time of day before reading much into it.']
+};
+export const DOCTOR = ['loss', 'under', 'lowFat', 'visceral', 'support'];
+// The most useful tips, at most four. Doctor advice comes first and is never cut.
+// now: { period, soon, unwell } says what her cycle and the last two days' log show.
+export function ideas(list, p, now = {}) {
+  const s = byDate(list), m = s.at(-1), was = s.at(-2), b = bmi(m.weight, p.height), r = m.fat ? usual('fat', m, p) : null, out = [], add = (yes, k) => { if (yes) out.push(k) };
+  const under = b < BMI[0], over = b >= BMI[1], low = !!r && m.fat < r[0], high = !!r && m.fat > r[1], loss = fastLoss(s) > 0, weak = muscleLoss(s), eat = under || low; // eat: no exercise push
+  add(loss, 'loss'); add(under, 'under'); add(low && !under, 'lowFat'); add(m.visceral > 12, 'visceral'); add(b >= BMI[2], 'support');
+  add(now.unwell, 'rest');
+  add(now.soon && was && m.weight > was.weight && m.weight - was.weight <= 2, 'rise');
+  add(weak && !eat, 'muscle');
+  add(high && !over && !under && !loss, 'tone');
+  add(over && !loss && !low, 'food');
+  if (!eat && !over && !high && !loss && !weak) add(true, steady(s) ? 'well' : 'keep');
+  add(!eat && !now.unwell, now.period ? 'gentle' : 'move');
+  add(!eat && !now.unwell && !now.period && !weak && !(high && !over && !loss), 'strength');
+  add(m.water && m.water < 45, 'water');
+  return out.slice(0, Math.max(4, out.filter(k => DOCTOR.includes(k)).length));
 }

@@ -162,6 +162,12 @@ function trend() { // one measurement at a time; tap a point to read it
   ${pts.map((m, i) => `<g class="pt${i === at ? ' on' : ''}" data-pt="${i}" tabindex="0" role="button" aria-label="${fmt(m.date)}: ${say(m)}"><circle class="hit" cx="${X(m)}" cy="${Y(m[chartKey])}" r="16"/><circle cx="${X(m)}" cy="${Y(m[chartKey])}" r="${i === at ? 7 : 4.5}"/></g>`).join('')}
   <text x="42" y="172">${fmt(pts[0].date)}</text><text class="end" x="304" y="172">${fmt(pts.at(-1).date)}</text></svg></div></section>`;
 }
+function bodyNow() { // what her cycle and recent log add to the tips, only while cycle tracking is on
+  if (!d.cycleOn) return {};
+  const t = today(), s = C.cycleStats(d.periods, t), latest = B.byDate(d.weighs).at(-1), logs = [t, C.addDays(t, -1)].map(x => d.logs[x] || {});
+  return { period: !!C.periodOn(d.periods, t, s.length, t), soon: !!s.last && !s.unsure && s.day <= s.cycle && s.day > s.cycle - 7 && C.diff(latest.date, t) <= 3,
+    unwell: logs.some(l => ['tired', 'cramps', 'headache'].some(k => l[k])) };
+}
 function bodyView() {
   if (!d.bodyOn) return `${seg()}<section class="gate"><h2>Ask her first</h2><p>Weight and body measurements are personal, and can be a sensitive subject. Turn this on only if she wants it. She chooses what is recorded, and can ask you to show, change or delete it at any time.</p><div class="acts"><button class="main" id="bodyon">She wants this, turn it on</button></div></section>`;
   const p = d.body, list = B.byDate(d.weighs), m = list.at(-1), was = list.at(-2);
@@ -179,7 +185,7 @@ function bodyView() {
     m.metAge ? stat('Metabolic age', num(m.metAge, 0), `She is ${y}. Each scale brand works this out differently`) : '', m.physique ? stat('Physique rating', `${num(m.physique, 0)} of 9`, `Tanita calls this "${B.RATING[Math.round(m.physique)].toLowerCase()}". It describes fat and muscle, not looks`) : ''].join('');
   return `${seg()}<section class="hero"><strong class="count">${num(m.weight)} kg</strong><p>${fmt(m.date, { day: 'numeric', month: 'long' })}${was ? `. ${Math.abs(gone) < .05 ? 'Same as' : `${num(Math.abs(gone))} kg ${gone > 0 ? 'more' : 'less'} than`} ${fmt(was.date)}` : ''}</p>${rate ? `<h3>BMI</h3>${bmiBar(b)}` : `<p>${p.expecting ? 'BMI and healthy ranges are hidden, because they don\'t apply during pregnancy or breastfeeding. Follow her doctor\'s or midwife\'s advice.' : 'BMI and healthy ranges are hidden, because these are only for adults.'}</p>`}${tools}</section>
   <section><h2>Latest results</h2><ul class="stats">${stats}</ul><p class="small">Home scales estimate everything except weight. Water, food and her cycle can shift the numbers, so look at the trend over weeks. Measure at the same time of day.</p></section>
-  ${trend()}${rate ? `<section><h2>What could help</h2>${B.ideas(list, p).map(([t, x]) => `<div class="odd"><h3>${t}</h3><p>${x}</p></div>`).join('')}<p class="small">General ideas, not medical advice. Offer to join in, and let her decide. If weight or food starts to cause worry, stop logging and talk to a doctor.</p></section>` : ''}
+  ${trend()}${rate ? `<section><h2>What could help</h2>${B.ideas(list, p, bodyNow()).map(k => B.TIPS[k]).map(([t, x]) => `<div class="odd"><h3>${t}</h3><p>${x}</p></div>`).join('')}<p class="small">General ideas, not medical advice. Offer to join in, and let her decide. If weight or food starts to cause worry, stop logging and talk to a doctor.</p></section>` : ''}
   <section><h2>All entries</h2><ul>${[...list].reverse().map(x => `<li><button class="row" data-weigh="${esc(x.id)}"><b>${num(x.weight)} kg</b><span>${[fmt(x.date, { day: 'numeric', month: 'short', year: 'numeric' }), x.fat && `Fat ${num(x.fat)}%`, x.muscle && `Muscle ${num(x.muscle)} kg`, x.note && esc(x.note)].filter(Boolean).join(' · ')}</span></button><button class="had" data-weigh="${esc(x.id)}" aria-label="Edit ${fmt(x.date)}">Edit</button></li>`).join('')}</ul></section>`;
 }
 
