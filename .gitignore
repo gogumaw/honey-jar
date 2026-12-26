@@ -1,0 +1,7 @@
+*.jks
+*.apk
+password.txt
+*backup*.json
+honey-jar-*.json
+little-things-20*.json
+little-things-signing*
