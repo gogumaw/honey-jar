@@ -72,6 +72,16 @@ test('changed period dates are checked', () => {
   a.match(e('', ''), /started/); a.match(e('2026-02-11', ''), /future/); a.match(e('2026-02-01', '2026-02-11'), /future/); a.match(e('2026-02-01', '2026-01-31'), /before/);
   a.match(e('2026-01-05', '2026-01-08'), /overlap/); a.match(e('2025-12-20', '2026-02-01'), /overlap/); a.match(e('2025-12-30', ''), /overlap/);
 });
+test('unusual entries do not break the estimates', () => {
+  const T = '2026-12-26', L = (...x) => x.map(([s, e], i) => ({ id: 'p' + i, s, e: e || null })), st = p => C.cycleStats(p, T);
+  const long = L(['2026-10-20', '2026-10-24'], ['2026-11-17', '2026-12-24']); a.equal(st(long).length, 5); a.deepEqual(C.unusual(long).map(x => [x.kind, x.n]), [['long', 38]]);
+  const missed = L(['2026-09-01', '2026-09-05'], ['2026-09-29', '2026-10-03'], ['2026-11-24', '2026-11-28'], ['2026-12-22', '2026-12-26']);
+  a.equal(st(missed).cycle, 28); a.equal(st(missed).unsure, true); a.deepEqual(C.unusual(missed).map(x => [x.kind, x.n]), [['far', 56]]);
+  const weekly = L(['2026-12-01', '2026-12-03'], ['2026-12-08', '2026-12-10'], ['2026-12-15', '2026-12-17']); a.equal(st(weekly).unsure, true); a.equal(C.unusual(weekly, 'p1').length, 2);
+  const fine = L(['2026-10-27', '2026-10-31'], ['2026-11-24', '2026-11-30'], ['2026-12-22', '2026-12-26']); a.equal(st(fine).unsure, false); a.deepEqual(C.unusual(fine), []);
+  a.equal(st(L(['2025-09-01', '2025-09-05'], ['2026-12-20', '2026-12-24'])).unsure, false);
+  a.match(C.periodError([], 'x', '1926-12-01', '', 5, T), /year/);
+});
 test('calendar file has reminders, escapes text and holds no private data', () => {
   const x = { ...C.demo('2026-12-25'), dates: [{ id: 'z', name: 'Dinner; her, me ' + '♥'.repeat(40), date: '2020-12-30', yearly: true }] }, { text, count } = C.calendar(x, '2026-12-25');
   a.ok(count > 5); a.ok(text.includes('SUMMARY:6 months together')); a.ok(text.includes('DTSTART;VALUE=DATE:20261230')); a.ok(text.includes('RRULE:FREQ=YEARLY'));

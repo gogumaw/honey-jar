@@ -6,19 +6,23 @@ export const localToday = (t = new Date()) =>
 export const addDays = (iso, n) => isoOf(dayNum(iso) + n);
 export const diff = (a, b) => dayNum(b) - dayNum(a);
 
-const mean = a => a.reduce((x, y) => x + y, 0) / a.length;
+// The middle value, so one odd or missed entry does not move the estimate much.
+const middle = a => { const s = [...a].sort((x, y) => x - y), i = s.length >> 1; return s.length % 2 ? s[i] : (s[i - 1] + s[i]) / 2 };
+const oldestFirst = periods => [...periods].sort((a, b) => a.s < b.s ? -1 : 1);
 
 export function cycleStats(periods, today) {
   const list = periods.filter(p => p.s <= today).sort((a, b) => a.s < b.s ? -1 : 1);
   const gaps = list.slice(1).map((p, i) => diff(list[i].s, p.s)).filter(g => g >= 15 && g <= 60).slice(-6);
-  const lens = list.filter(p => p.e).map(p => diff(p.s, p.e) + 1).slice(-6);
-  const cycle = gaps.length ? Math.round(mean(gaps)) : 28;
-  const length = lens.length ? Math.round(mean(lens)) : 5;
+  const lens = list.filter(p => p.e).map(p => diff(p.s, p.e) + 1).filter(n => n <= 14).slice(-6);
+  const cycle = gaps.length ? Math.round(middle(gaps)) : 28;
+  const length = lens.length ? Math.round(middle(lens)) : 5;
   const last = list.at(-1), short = gaps.length ? Math.min(...gaps) : cycle, long = gaps.length ? Math.max(...gaps) : cycle;
   if (!last) return { cycle, length, known: gaps.length };
   const spread = gaps.length > 1 ? Math.max(2, Math.ceil((Math.max(...gaps) - Math.min(...gaps)) / 2)) : 4;
   const next = addDays(last.s, cycle);
-  return { cycle, length, short, long, known: gaps.length, last, day: diff(last.s, today) + 1, next,
+  // Too irregular for a percentage: it would look low on every day. Over 90 days apart is taken as a break in logging.
+  const unsure = list.slice(1).map((p, i) => diff(list[i].s, p.s)).slice(-6).some(g => g < 21 || g > 35 && g <= 90) || long - short > 9;
+  return { cycle, length, short, long, unsure, known: gaps.length, last, day: diff(last.s, today) + 1, next,
     from: addDays(next, -spread), to: addDays(next, spread) };
 }
 
@@ -84,9 +88,22 @@ export const endOf = (p, length, today) => {
 export const periodOn = (periods, day, length, today) =>
   periods.find(p => p.s <= day && day <= endOf(p, length, today));
 
+// What is outside the usual range (NHS: 2 to 7 days long, starting 21 to 35 days apart), for one period or the latest few.
+export function unusual(periods, id) {
+  const list = oldestFirst(periods), out = [];
+  list.forEach((p, i) => {
+    if (id ? p.id !== id : i < list.length - 3) return;
+    const n = p.e ? diff(p.s, p.e) + 1 : 0, gaps = [list[i - 1] && diff(list[i - 1].s, p.s), id && list[i + 1] && diff(p.s, list[i + 1].s)].filter(Boolean);
+    if (n > 7) out.push({ kind: 'long', n, s: p.s });
+    for (const g of gaps) if (g < 21) out.push({ kind: 'close', n: g, s: p.s }); else if (!id && g > 35 && g <= 90) out.push({ kind: 'far', n: g, s: p.s });
+  });
+  return out;
+}
+
 // Why these dates can't be saved for a period, or '' if they are fine. An empty end means it is not logged yet.
 export function periodError(periods, id, s, e, length, today) {
   if (!s) return 'Add the day it started.';
+  if (diff(s, today) > 3660) return 'Check the year.';
   if (s > today || e > today) return 'Dates can\'t be in the future.';
   if (e && e < s) return 'The end can\'t be before the start.';
   const to = endOf({ s, e }, length, today), hit = periods.find(p => p.id !== id && p.s <= to && s <= endOf(p, length, today));

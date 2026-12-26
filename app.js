@@ -150,6 +150,7 @@ const feel = p => `<dl class="feel"><dt>Mood</dt><dd>${p[2]}</dd><dt>Body</dt><d
 function chanceCard(n, s) { // only when she has agreed to fertile days
   if (!d.fertileOn) return '';
   if (n > s.cycle) return `<div class="chance"><h3>Chance of pregnancy</h3><p>Her period is later than estimated, so dates can't show this. If pregnancy is possible, take a test.</p></div>`;
+  if (s.unsure) return `<div class="chance"><h3>Chance of pregnancy</h3><p>Her logged cycles are too irregular to give a percentage. Treat every day as possible.</p></div>`;
   const c = Math.round(C.chance(n, s) * 100);
   return `<div class="chance"><h3>Chance of pregnancy</h3><strong>${c < 5 ? 'Under 5%' : `About ${c}%`}</strong><p>${c < 5 ? 'Low, but never zero. ' : ''}From having unprotected sex once on this day.</p><p class="small">Averaged from dates alone. If she ovulates earlier or later than expected, the real chance on this day could be up to about ${C.PEAK * 100}%. Don't use this as birth control.</p></div>`;
 }
@@ -247,7 +248,7 @@ const V = {
     <div class="cal">${['M', 'T', 'W', 'T', 'F', 'S', 'S'].map(x => `<span>${x}</span>`).join('')}${'<span></span>'.repeat(lead)}${days}</div>
     <p class="small">Tap a day to log a period, how she felt or a note. Outlined days are estimates${s.known ? ` from ${plural(s.known, 'past cycle')}` : ' based on a typical 28 days'}. Never use them for contraception or medical decisions.</p>
     ${d.fertileOn ? `<p class="small"><i class="key"></i><b>Yellow days: higher chance of pregnancy.</b> This is a rough guess from dates alone. Pregnancy is possible on any day, including unmarked days and during a period. To avoid pregnancy, use contraception. After unprotected sex, ask a pharmacist or doctor quickly, because emergency contraception works best early.</p>` : '<div class="acts"><button data-fer>Show chance of pregnancy</button></div>'}</section>
-    <section><h2>History</h2><ul>${hist.map(p => `<li><button class="row" data-period="${esc(p.id)}"><b>${fmt(p.s, { day: 'numeric', month: 'short', year: 'numeric' })}</b><span>${p.e ? plural(C.diff(p.s, p.e) + 1, 'day') : 'End not logged'}</span></button><button class="had" data-period="${esc(p.id)}" aria-label="Edit period from ${fmt(p.s)}">Edit</button></li>`).join('')}</ul>${hist.length ? '' : empty('Nothing logged yet.')}</section>`;
+    <section><h2>History</h2><ul>${hist.map(p => `<li><button class="row" data-period="${esc(p.id)}"><b>${fmt(p.s, { day: 'numeric', month: 'short', year: 'numeric' })}</b><span>${p.e ? plural(C.diff(p.s, p.e) + 1, 'day') : 'End not logged'}</span></button><button class="had" data-period="${esc(p.id)}" aria-label="Edit period from ${fmt(p.s)}">Edit</button></li>`).join('')}</ul>${hist.length ? '' : empty('Nothing logged yet.')}${oddNote()}</section>`;
   },
   food() { return listView('foods', FOOD, x => x.name, 'food', 'What does she love to eat? Add the first one.',
     x => { const had = x.had.includes(today()); return ['Avoid', 'Allergy'].includes(x.kind) ? '' : `<button class="had" data-had="${esc(x.id)}" aria-pressed="${had}">${had ? 'Had today' : 'Ate today'}</button>` },
@@ -285,16 +286,27 @@ function render() {
 }
 
 /* ---- change a logged period ---- */
+const oddText = x => ({ long: `That makes it ${x.n} days long. Periods usually last 2 to 7 days.`, close: `That is only ${x.n} days between two periods starting. Usually it is 21 to 35. Spotting between periods is not a new period, so add it as a note instead.` })[x.kind];
+const oddNow = (periods, id) => C.unusual(periods, id).map(oddText).filter(Boolean).join(' ');
+function oddNote() { // under History, when recent entries are outside the usual range
+  const list = C.unusual(d.periods).reverse(), s = C.cycleStats(d.periods, today());
+  const lines = list.map(x => x.kind === 'long' ? `${fmt(x.s)}: lasted ${x.n} days (usually 2 to 7).` : `${fmt(x.s)}: started ${x.n} days after the one before (usually 21 to 35).`);
+  if (s.last && s.day > 90) lines.unshift(`No period logged for ${s.day - 1} days.`);
+  return lines.length ? `<div class="odd"><h3>Outside the usual range</h3>${lines.map(l => `<p>${l}</p>`).join('')}<p class="small">First check that nothing is missing or mistyped. If it is right, it can still be normal for her, but it is worth asking a doctor. Very heavy bleeding or severe pain needs help quickly.</p></div>` : '';
+}
 function periodSheet(id) {
   const p = d.periods.find(x => x.id === id), length = C.cycleStats(d.periods, today()).length;
   const el = sheet('Change this period', [['s', 'Started', 'date', 1], ['e', 'Ended (leave empty if not logged)', 'date']], { s: p.s, e: p.e || '' }, () => {},
     () => change('Period removed', () => { d.periods = d.periods.filter(x => x.id !== id) }));
-  const [s, e] = ['s', 'e'].map(k => el.querySelector('#s-' + k)), err = document.createElement('p');
+  const [s, e] = ['s', 'e'].map(k => el.querySelector('#s-' + k)), err = document.createElement('p'); let agreed;
+  for (const x of [s, e]) x.oninput = () => { agreed = null; err.textContent = ''; el.querySelector('.main').textContent = 'Save' };
   err.className = 'err'; err.setAttribute('role', 'alert'); el.querySelector('form > .acts:last-child').before(err); s.max = e.max = today();
   el.querySelector('form').noValidate = true; // our own messages say what is wrong
   el.querySelector('form').onsubmit = ev => {
     ev.preventDefault(); const bad = s.validity.badInput || e.validity.badInput ? 'Check the dates.' : C.periodError(d.periods, id, s.value, e.value, length, today());
     if (bad) return err.textContent = bad;
+    const odd = oddNow(d.periods.map(x => x.id === id ? { ...x, s: s.value, e: e.value || null } : x), id), now = s.value + e.value, save = el.querySelector('.main');
+    if (odd && agreed !== now) { agreed = now; err.textContent = odd; save.textContent = 'Save anyway'; return }
     el.close(); change('Period changed', () => { Object.assign(d.periods.find(x => x.id === id), { s: s.value, e: e.value || null }); sel = 0 });
   };
 }
@@ -305,7 +317,7 @@ function daySheet(day) {
   let log = { ...d.logs[day] }, own = d.customs.map(x => ({ ...x }));
   const pick = (id, label) => `<button type="button" class="pick" data-log="${esc(id)}" aria-pressed="${!!log[id]}"><i>${G.icon(id)}</i>${log[id] ? `<em>${LEVEL[log[id]]}</em>` : ''}<span>${esc(label)}</span></button>`;
   const groups = () => G.GROUPS.map(([g, items]) => `<h3>${g}</h3><div class="picks">${[...items, ...own.filter(x => x.group === g).map(x => [x.id, x.label])].map(x => pick(...x)).join('')}<button type="button" class="pick" data-own="${g}"><i>+</i><span>Add your own</span></button></div>`).join('');
-  const box = `<div class="acts">${on ? '' : '<button type="button" data-do="start">Period started</button>'}${end && end.e !== day ? '<button type="button" data-do="end">Period ended</button>' : ''}${on ? '<button type="button" id="dates">Change dates</button><button type="button" class="bad" data-do="del">Remove this period</button>' : ''}</div>
+  const box = `<div class="acts">${on ? '' : '<button type="button" data-do="start">Period started</button>'}${end && end.e !== day ? '<button type="button" data-do="end">Period ended</button>' : ''}${on ? '<button type="button" id="dates">Change dates</button><button type="button" class="bad" data-do="del">Remove this period</button>' : ''}</div><p class="err" role="alert"></p>
   <p class="small">Tap once for light, again for medium, and again for strong.</p><div id="groups">${groups()}</div>
   <div class="head" id="ownrow" hidden><input id="own" maxlength="24" autocomplete="off" aria-label="Name" placeholder="Name it"><button type="button" id="ownadd">Add</button></div>`;
   const keep = note => { if (note) d.notes[day] = note; else delete d.notes[day]; if (Object.keys(log).length) d.logs[day] = log; else delete d.logs[day]; d.customs = own };
@@ -323,7 +335,11 @@ function daySheet(day) {
   const act = { start: ['Start logged', () => { d.periods = C.startOn(d.periods, day, uid()) }],
     end: ['End logged', () => { d.periods = d.periods.map(p => p.id === end.id ? { ...p, e: day } : p) }],
     del: ['Period removed', () => { d.periods = d.periods.filter(p => p.id !== on.id) }] };
-  el.querySelectorAll('[data-do]').forEach(b => b.onclick = () => { const v = el.querySelector('#s-note').value.trim(); el.close(); const [m, f] = act[b.dataset.do]; change(m, () => { f(); keep(v); sel = 0 }) });
+  el.querySelectorAll('[data-do]').forEach(b => b.onclick = () => {
+    const v = el.querySelector('#s-note').value.trim(), [m, f] = act[b.dataset.do], after = b.dataset.do === 'start' ? C.startOn(d.periods, day, 'new') : b.dataset.do === 'end' ? d.periods.map(p => p.id === end.id ? { ...p, e: day } : p) : null;
+    const odd = after && oddNow(after, b.dataset.do === 'end' ? end.id : after.find(p => p.s === day).id);
+    if (odd && !b.dataset.sure) { el.querySelectorAll('[data-sure]').forEach(x => { delete x.dataset.sure; x.textContent = x.dataset.was }); b.dataset.sure = 1; b.dataset.was = b.textContent; b.textContent = 'Save anyway'; el.querySelector('.err').textContent = odd; return }
+    el.close(); change(m, () => { f(); keep(v); sel = 0 }) });
 }
 
 /* ---- settings and backup ---- */
