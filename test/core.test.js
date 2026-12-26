@@ -93,3 +93,16 @@ test('encryption round trip, wrong passcode fails, nothing readable', async () =
   a.ok(!t.includes('secret')); a.deepEqual(await C.open(t, await C.makeKey('right-pass', s)), { x: 'secret ♥' });
   await a.rejects(C.open(t, await C.makeKey('wrong-pass', s))); a.throws(() => C.readBox('{}'));
 });
+test('calendar chances match the daily ones and never guess', () => {
+  const p = [0, 28, 56].map((n, i) => ({ id: 'p' + i, s: C.addDays('2026-01-01', n), e: C.addDays('2026-01-01', n + 4) })), t = '2026-03-05', s = C.cycleStats(p, t), on = n => C.chanceOn(C.addDays(s.last.s, n - 1), s, t);
+  for (let n = 1; n <= 28; n++) a.equal(on(n), C.chance(n, s));
+  assertPeak(on, 1); a.ok(Math.max(...Array.from({ length: 28 }, (_, i) => on(29 + i))) < C.chance(14, s)); // further ahead is less certain, so flatter
+  a.equal(on(0), null); a.equal(on(57), null); a.equal(C.chanceOn('2026-01-01', { cycle: 28 }, t), null); a.equal(C.chanceOn(t, { ...s, unsure: true }, t), null);
+  const late = C.cycleStats(p, '2026-04-01'); a.equal(C.chanceOn('2026-04-01', late, '2026-04-01'), null);
+  a.deepEqual([5, 4, 3, 2, 1, 0].map(k => Math.round(C.onDay(k) * 100)), [10, 15, 19, 24, 28, 33]);
+  function assertPeak(f) { const v = Array.from({ length: 28 }, (_, i) => f(i + 1)), at = v.indexOf(Math.max(...v)); for (let i = 1; i < 28; i++) a.ok(i <= at ? v[i] > v[i - 1] : v[i] < v[i - 1]) }
+});
+test('birthdays are recognised', () => {
+  for (const name of ["Mia's birthday", 'Mum birthday', 'BDAY', "Dad's b-day", '妈妈生日']) a.ok(C.isBirthday({ name }), name);
+  for (const name of ['Concert', 'Anniversary', 'Bobday trip']) a.ok(!C.isBirthday({ name }), name);
+});

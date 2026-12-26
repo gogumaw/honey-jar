@@ -186,7 +186,7 @@ function profileSheet() { // the one place for facts that several pages share
 const person = () => ({ ...d.body, born: d.born });
 function aboutHer() {
   const next = d.born && C.nextDate({ date: d.born, yearly: true }, today()), line = (k, v, more = '') => `<li><b>${k}</b><strong>${v}</strong>${more ? `<span>${more}</span>` : ''}</li>`;
-  return `<section class="about"><div class="head"><h2>About ${d.name === 'Her' ? 'her' : esc(d.name)}</h2><button data-profile>${d.born ? 'Edit' : 'Add birthday'}</button></div><ul class="stats">${line('Birthday', d.born ? fmt(d.born, { day: 'numeric', month: 'long', year: 'numeric' }) : 'Not added', d.born ? `${B.age(d.born, today())} years old. Next birthday ${when(next).toLowerCase()}` : 'Add it once and it also shows in Dates')}${d.bodyOn && d.body.height ? line('Height', `${num(d.body.height)} cm`) : ''}</ul></section>`;
+  return `<section class="about"><div class="head"><h2>About ${d.name === 'Her' ? 'her' : esc(d.name)}</h2><button data-profile>${d.born ? 'Edit' : 'Add birthday'}</button></div><ul class="stats">${line('🎂 Birthday', d.born ? fmt(d.born, { day: 'numeric', month: 'long', year: 'numeric' }) : 'Not added', d.born ? `${B.age(d.born, today())} years old. Next birthday ${when(next).toLowerCase()}` : 'Add it once and it also shows in Dates')}${d.bodyOn && d.body.height ? line('Height', `${num(d.body.height)} cm`) : ''}</ul></section>`;
 }
 function weighSheet(id) {
   const it = d.weighs.find(x => x.id === id), label = k => { const [, name, unit] = B.FIELDS.find(f => f[0] === k); return name + (unit ? ` (${unit})` : '') };
@@ -254,7 +254,7 @@ function bodyView() {
 const upcoming = () => C.allDates(d).map(x => ({ ...x, next: C.nextDate(x, today()) })).sort((a, b) => a.next < b.next ? -1 : 1);
 const when = iso => { const n = C.diff(today(), iso); return n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : n > 0 ? `In ${n} days` : `${plural(-n, 'day')} ago` };
 const row = (type, id, title, tag, note, side = '') => `<li><button class="row" data-edit="${type}" data-id="${esc(id)}"><b>${esc(title)}</b>${tag ? `<i class="tag t-${esc(tag.split(' ')[0].toLowerCase())}">${esc(tag)}</i>` : ''}${note ? `<span>${esc(note)}</span>` : ''}</button>${side}</li>`;
-const dateRow = (x, long) => row(x.id === 'born' ? 'born' : 'date', x.id, x.name, '', `${when(x.next)}, ${fmt(x.next, long ? { day: 'numeric', month: 'short', year: 'numeric' } : undefined)}${x.id === 'born' ? `. Turning ${B.age(x.date, x.next)}` : ''}`);
+const dateRow = (x, long) => row(x.id === 'born' ? 'born' : 'date', x.id, C.isBirthday(x) ? `🎂 ${x.name}` : x.name, '', `${when(x.next)}, ${fmt(x.next, long ? { day: 'numeric', month: 'short', year: 'numeric' } : undefined)}${x.id === 'born' ? `. Turning ${B.age(x.date, x.next)}` : ''}`);
 const wishRow = w => {
   const k = WISH[w.type], on = w.on === 'since' ? (d.since ? 'your anniversary' : '') : C.allDates(d).find(x => x.id === w.on)?.name, gift = w.type === 'Gift', next = k.steps[+w.step + 1];
   const note = [gift && w.detail, gift && w.price, on && `For ${on}`, w.said && `Mentioned ${fmt(w.said)}`, w.note].filter(Boolean).join(' · ');
@@ -282,12 +282,23 @@ function cycleTop(s) {
 const labelOf = id => d.customs.find(x => x.id === id)?.label || G.GROUPS.flatMap(g => g[1]).find(x => x[0] === id)?.[1];
 const LEVEL = ['', 'Light', 'Medium', 'Strong'];
 const feel = p => `<dl class="feel"><dt>Mood</dt><dd>${p[2]}</dd><dt>Body</dt><dd>${p[3]}</dd><dt>For you</dt><dd>${p[4]}</dd></dl>`;
+const pct = c => c * 100 < 4.5 ? '<5%' : `${Math.round(c * 100)}%`;
+function howSheet() { // where the numbers come from, with her own dates filled in
+  const s = C.cycleStats(d.periods, today()), all = Array.from({ length: s.cycle }, (_, i) => C.chance(i + 1, s)), top = Math.max(...all);
+  sheet('How the percentage is worked out', [], {}, () => {}, null, `<p>It uses a published study and the period dates you log. It is a rough estimate, not a measurement.</p>
+  <h3>1. The study</h3><p>Researchers followed women who were trying to get pregnant. The chance depended on how close to ovulation the couple had sex:</p>
+  <ul class="stats">${[5, 4, 3, 2, 1, 0].map(k => `<li><b>${k ? `${plural(k, 'day')} before ovulation` : 'Ovulation day'}</b><strong>${pct(C.onDay(k))}</strong></li>`).join('')}</ul>
+  <p class="small">The study gives the first and last numbers, 10% and 33%. The ones between are evenly spaced by this app. Wilcox and others, New England Journal of Medicine, 1995.</p>
+  <h3>2. Her dates</h3><p>${s.known ? `From ${plural(s.known, 'logged cycle')}, hers last about ${s.cycle} days` : 'With no full cycle logged yet, the app assumes 28 days'}. That puts ovulation most likely around day ${s.cycle - 13}, but it is often days earlier or later.</p>
+  <h3>3. The average</h3><p>Dates can't show the real ovulation day, so the app averages over all the days it could be. That is why each day has its own number, and why none reaches 33%. Her highest is day ${all.indexOf(top) + 1}, at about ${pct(top)}.</p>
+  <p class="small">It doesn't know about age, health or birth control. A day marked under 5% can still lead to pregnancy.</p>`);
+}
 function chanceCard(n, s) { // only when she has agreed to fertile days
   if (!d.fertileOn) return '';
   if (n > s.cycle) return `<div class="chance"><h3>Chance of pregnancy</h3><p>Her period is later than estimated, so dates can't show this. If pregnancy is possible, take a test.</p></div>`;
   if (s.unsure) return `<div class="chance"><h3>Chance of pregnancy</h3><p>Her logged cycles are too irregular to give a percentage. Treat every day as possible.</p></div>`;
-  const c = Math.round(C.chance(n, s) * 100);
-  return `<div class="chance"><h3>Chance of pregnancy</h3><strong>${c < 5 ? 'Under 5%' : `About ${c}%`}</strong><p>${c < 5 ? 'Low, but never zero. ' : ''}From having unprotected sex once on this day.</p><p class="small">Averaged from dates alone. If she ovulates earlier or later than expected, the real chance on this day could be up to about ${C.PEAK * 100}%. Don't use this as birth control.</p></div>`;
+  const c = pct(C.chance(n, s));
+  return `<div class="chance"><h3>Chance of pregnancy</h3><strong>${c === '<5%' ? 'Under 5%' : `About ${c}`}</strong><p>${c === '<5%' ? 'Low, but never zero. ' : ''}From having unprotected sex once on this day.</p><p class="small">An estimate from dates alone. It can be higher if she ovulates earlier or later than expected. Don't use this as birth control.</p><div class="acts"><button data-how>How is this worked out?</button></div></div>`;
 }
 function feelSheet() {
   sheet('How she may feel', [], {}, () => {}, null, `<p>Common patterns, not rules. Some people feel all of these and some feel none, so ask her.</p>${[...Object.values(G.PHASES), G.PMS].map(p => `<h3>${p[0]}</h3><p>${p[1]}</p>${feel(p)}`).join('')}`);
@@ -362,10 +373,10 @@ const V = {
     const up = [...upcoming().filter(x => x.next >= today()).map(x => [x.next, dateRow(x)]), ...ahead().slice(0, 2).map(m => [m.date, milestoneRow(m)])].sort((a, b) => a[0] < b[0] ? -1 : 1);
     const cyc = d.cycleOn && s.last && s.day <= 90, loves = d.foods.filter(f => f.kind === 'Loves').sort((a, b) => (a.had.at(-1) || '') < (b.had.at(-1) || '') ? -1 : 1)[0];
     const no = d.foods.filter(f => f.kind === 'Allergy'), open = d.wishes.filter(w => w.step === '0'), gift = open.find(w => w.type === 'Gift'), out = open.find(w => w.type !== 'Gift'), occ = C.giftFor(d, today());
-    return `<section class="hero">${d.since ? heart() : cyc ? orb(s) + `<p>${guess(s)}</p>` : n ? `<strong class="count">${when(n.next)}</strong><p>${esc(n.name)}, ${fmt(n.next)}</p>` : `<strong class="count">Start with one thing</strong><p>Add a food she loves or a date to remember.</p>`}${d.since ? '' : '<div class="acts mid"><button data-add="since">Count our days together</button></div>'}</section>
+    return `<section class="hero">${d.since ? heart() : cyc ? orb(s) + `<p>${guess(s)}</p>` : n ? `<strong class="count">${when(n.next)}</strong><p>${C.isBirthday(n) ? '🎂 ' : ''}${esc(n.name)}, ${fmt(n.next)}</p>` : `<strong class="count">Start with one thing</strong><p>Add a food she loves or a date to remember.</p>`}${d.since ? '' : '<div class="acts mid"><button data-add="since">Count our days together</button></div>'}</section>
     ${d.since && cyc ? `<section><h2>Cycle</h2><p class="empty">Day ${s.day} of about ${s.cycle}. ${guess(s)}</p></section>` : ''}
     ${no.length ? `<p class="warn"><b>Allergy:</b> ${no.map(f => esc(f.name)).join(', ')}</p>` : ''}
-    ${occ ? `<button class="occ" data-gifts>${G.icon('gift')}<span><b>${esc(occ.name)}: ${when(occ.date).toLowerCase()}</b>${occ.ideas + occ.bought ? [occ.ideas && `${plural(occ.ideas, 'gift idea')} saved`, occ.bought && `${plural(occ.bought, 'gift')} bought`].filter(Boolean).join(', ') : 'No gift ideas saved yet'}</span></button>` : ''}
+    ${occ ? `<button class="occ" data-gifts>${G.icon('gift')}<span><b>${C.isBirthday(occ) ? '🎂 ' : ''}${esc(occ.name)}: ${when(occ.date).toLowerCase()}</b>${occ.ideas + occ.bought ? [occ.ideas && `${plural(occ.ideas, 'gift idea')} saved`, occ.bought && `${plural(occ.bought, 'gift')} bought`].filter(Boolean).join(', ') : 'No gift ideas saved yet'}</span></button>` : ''}
     ${!isDemo && !head?.rec && !localStorage.getItem(LATER) ? '<section class="odd"><h3>In case you forget your passcode</h3><p>Set up a recovery code now. It can\'t be added after you forget.</p><div class="acts"><button class="main" data-setcode>Set it up</button><button data-later>Not now</button></div></section>' : ''}
     <section><h2>Coming up</h2><ul>${up.slice(0, 4).map(x => x[1]).join('')}</ul>${up.length ? '' : empty('No dates yet.')}</section>
     ${loves || gift || out ? `<section><h2>Ideas for you</h2><ul>${loves ? row('food', loves.id, `Get her ${loves.name}`, '', loves.had.length ? `Last had ${fmt(loves.had.at(-1))}. ${loves.note}` : loves.note) : ''}${gift ? row('wish', gift.id, `Gift: ${gift.text}`, '', [gift.detail, gift.note].filter(Boolean).join(' · ')) : ''}${out ? row('wish', out.id, `${out.type === 'Place' ? 'Take her to' : 'Do together'}: ${out.text}`, '', out.note) : ''}</ul></section>` : ''}
@@ -373,17 +384,17 @@ const V = {
   },
   cycle() {
     if (!d.cycleOn) return `<section class="gate"><h2>Ask her first</h2><p>Cycle details are her health information. Turn this on once she knows about it and is happy for you to keep it here. She can ask you to show, change or delete it at any time.</p><div class="acts"><button class="main" id="cycon">She said yes, turn it on</button></div></section>`;
-    const t = today(), s = C.cycleStats(d.periods, t), [y, m] = month.split('-').map(Number), first = month + '-01', wins = d.fertileOn ? C.fertile(s, t) : [];
+    const t = today(), s = C.cycleStats(d.periods, t), [y, m] = month.split('-').map(Number), first = month + '-01', wins = d.fertileOn ? C.fertile(s, t) : [], cakes = C.allDates(d).filter(C.isBirthday);
     const lead = (new Date(Date.UTC(y, m - 1, 1)).getUTCDay() + 6) % 7, count = new Date(Date.UTC(y, m, 0)).getUTCDate();
     const days = Array.from({ length: count }, (_, i) => {
-      const iso = C.addDays(first, i), on = C.periodOn(d.periods, iso, s.length, t), est = !on && s.last && iso > t && iso >= s.next && iso < C.addDays(s.next, s.length), fer = !on && !est && wins.some(w => w.from <= iso && iso <= w.to);
-      return `<button class="day${on ? ' on' : ''}${est ? ' est' : ''}${fer ? ' fer' : ''}${iso === t ? ' now' : ''}" data-day="${iso}"${iso > t ? ' disabled' : ''} aria-label="${fmt(iso, { day: 'numeric', month: 'long' })}${on ? ', period' : ''}${est ? ', estimated period' : ''}${fer ? ', higher chance of pregnancy, estimated' : ''}${d.notes[iso] || d.logs[iso] ? ', has a log' : ''}">${i + 1}${d.notes[iso] || d.logs[iso] ? '<u></u>' : ''}</button>`;
+      const iso = C.addDays(first, i), on = C.periodOn(d.periods, iso, s.length, t), est = !on && s.last && iso > t && iso >= s.next && iso < C.addDays(s.next, s.length), c = d.fertileOn ? C.chanceOn(iso, s, t) : null, p = c === null ? '' : pct(c), fer = !on && !est && (wins.some(w => w.from <= iso && iso <= w.to) || !!p && p !== '<5%'), cake = cakes.find(x => C.nextDate(x, iso) === iso), noted = d.notes[iso] || d.logs[iso];
+      return `<button class="day${on ? ' on' : ''}${est ? ' est' : ''}${fer ? ' fer' : ''}${iso === t ? ' now' : ''}${p ? ' pc' : ''}" data-day="${iso}"${iso > t ? ' disabled' : ''} aria-label="${fmt(iso, { day: 'numeric', month: 'long' })}${on ? ', period' : ''}${est ? ', estimated period' : ''}${fer ? ', higher chance of pregnancy, estimated' : ''}${p ? `, ${p === '<5%' ? 'under 5%' : 'about ' + p} chance of pregnancy` : ''}${cake ? `, ${esc(cake.name)}` : ''}${noted ? ', has a log' : ''}">${i + 1}${p ? `<small>${esc(p)}</small>` : ''}${cake ? '<em>🎂</em>' : ''}${noted ? '<u></u>' : ''}</button>`;
     }).join('');
     const hist = [...d.periods].sort((a, b) => a.s < b.s ? 1 : -1);
     return `${s.last && s.day <= 90 ? cycleTop(s) : '<section class="acts"><button class="main" data-day="' + t + '">Log a period</button></section>'}<section><p class="lead">${guess(s)}${fertText(s) ? `<br>${fertText(s)}` : ''}</p><div class="mon"><button data-mon="-1" aria-label="Previous month">‹</button><h2>${fmt(first, { month: 'long', year: 'numeric' })}</h2><button data-mon="1" aria-label="Next month">›</button></div>
     <div class="cal">${['M', 'T', 'W', 'T', 'F', 'S', 'S'].map(x => `<span>${x}</span>`).join('')}${'<span></span>'.repeat(lead)}${days}</div>
     <p class="small">Tap a day to log a period, how she felt or a note. Outlined days are estimates${s.known ? ` from ${plural(s.known, 'past cycle')}` : ' based on a typical 28 days'}. Never use them for contraception or medical decisions.</p>
-    ${d.fertileOn ? `<p class="small"><i class="key"></i><b>Yellow days: higher chance of pregnancy.</b> This is a rough guess from dates alone. Pregnancy is possible on any day, including unmarked days and during a period. To avoid pregnancy, use contraception. After unprotected sex, ask a pharmacist or doctor quickly, because emergency contraception works best early.</p>` : '<div class="acts"><button data-fer>Show chance of pregnancy</button></div>'}</section>
+    ${d.fertileOn ? `<p class="small"><i class="key"></i><b>Yellow days: higher chance of pregnancy.</b> ${s.unsure ? 'Her logged cycles are too irregular to show percentages.' : 'The small number is the chance from unprotected sex once on that day. Next cycle\'s numbers are less certain. The yellow area is wider on purpose.'} This is a rough guess from dates alone. Pregnancy is possible on any day, including unmarked days and during a period. To avoid pregnancy, use contraception. After unprotected sex, ask a pharmacist or doctor quickly, because emergency contraception works best early.</p>${s.last && !s.unsure ? '<div class="acts"><button data-how>How is this worked out?</button></div>' : ''}` : '<div class="acts"><button data-fer>Show chance of pregnancy</button></div>'}</section>
     <section><h2>History</h2><ul>${hist.map(p => `<li><button class="row" data-period="${esc(p.id)}"><b>${fmt(p.s, { day: 'numeric', month: 'short', year: 'numeric' })}</b><span>${p.e ? plural(C.diff(p.s, p.e) + 1, 'day') : 'End not logged'}</span></button><button class="had" data-period="${esc(p.id)}" aria-label="Edit period from ${fmt(p.s)}">Edit</button></li>`).join('')}</ul>${hist.length ? '' : empty('Nothing logged yet.')}${oddNote()}</section>`;
   },
   food() { return listView('foods', FOOD, x => x.name, 'food', 'What does she love to eat? Add the first one.',
@@ -550,6 +561,7 @@ app.onclick = e => {
   else if (x.phase) { const s = C.cycleStats(d.periods, today()); for (let n = 1; n <= span(s); n++) if (C.phaseOf(n, s) === x.phase) { goTo(n, true); break } }
   else if ('setcode' in x) setCode();
   else if ('later' in x) { localStorage.setItem(LATER, '1'); render() }
+  else if ('how' in x) howSheet();
   else if ('feels' in x) feelSheet();
   else if ('hormones' in x) hormoneSheet();
   else if ('gifts' in x) { q = ''; kind = 'Gift'; enter('wish') }

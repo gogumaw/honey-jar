@@ -41,14 +41,21 @@ export function fertile(s, today) {
 // (npj Digit Med 2:83): the time from ovulation to a period varies by about 2.4 days, on top of how much her cycles vary.
 export const PEAK = .33;
 function ovulationOdds(s) {
-  const vary = s.known < 3 ? 3.2 : Math.max(2, (s.long - s.short) / 2), sd = Math.hypot(2.4, vary), mid = s.cycle - 13, w = [];
+  const vary = s.known < 3 ? 3.2 : Math.max(2, (s.long - s.short) / 2), sd = Math.hypot(2.4, vary, s.ahead ? vary : 0), mid = s.cycle - 13, w = [];
   for (let o = 6; o <= s.cycle + 25; o++) w[o] = Math.exp(-(((o - mid) / (sd * (o > mid ? 1.19 : .81))) ** 2) / 2); // late is more common than early; shape fitted to Wilcox 2000 (BMJ 321:1259)
   const sum = w.reduce((a, b) => a + b, 0);
   return w.map(x => x / sum);
 }
 const over = (n, s, value) => { const w = ovulationOdds(s); let t = 0; for (let k = 0; k <= 5; k++) t += (w[n + k] || 0) * value(k); return t };
 export const inWindow = (n, s) => over(n, s, () => 1);
-export const chance = (n, s) => over(n, s, k => PEAK - (PEAK - .1) * k / 5);
+export const onDay = k => PEAK - (PEAK - .1) * k / 5; // k days before ovulation
+export const chance = (n, s) => over(n, s, onDay);
+// The chance on a calendar date, or null when dates can't tell. The next cycle's start is itself an estimate, so its days are spread wider.
+export function chanceOn(iso, s, today) {
+  if (!s.last || s.unsure) return null;
+  const n = diff(s.last.s, iso) + 1;
+  return n < 1 ? null : n <= s.cycle ? chance(n, s) : today <= s.next && n <= s.cycle * 2 ? chance(n - s.cycle, { ...s, ahead: true }) : null;
+}
 
 // Phases are estimated from her usual cycle: ovulation is taken as 14 days before the next period.
 const ovulation = s => Math.max(s.length + 3, s.cycle - 14);
@@ -223,6 +230,7 @@ export const blank = name => ({ v: 1, name, since: '', born: '', cycleOn: false,
 // Fill in anything an older version did not save, and move old gift ideas into the wishlist.
 // Her birthday is saved once, as `born`. Dates, reminders, the wishlist and body results all read it from there.
 export const bornName = name => !name || name === 'Her' ? 'Her birthday' : `${name}'s birthday`;
+export const isBirthday = x => /birth ?day|\bb-?day\b|生日/i.test(x.name);
 export const allDates = d => d.born ? [{ id: 'born', name: bornName(d.name), date: d.born, yearly: true }, ...d.dates] : d.dates;
 export function isHerBirthday(x, name) { // "Birthday", "Her birthday" or "Mia's birthday", but not "Mum's birthday"
   const t = s => String(s).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ''), n = t(name);
