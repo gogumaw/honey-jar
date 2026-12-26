@@ -12,6 +12,13 @@ export const RATING = ['', 'Hidden obese', 'Obese', 'Solidly built', 'Under exer
 export const FIELDS = [['weight', 'Weight', 'kg', 25, 300], ['fat', 'Body fat', '%', 3, 75], ['visceral', 'Visceral fat rating', '', 1, 59], ['muscle', 'Muscle mass', 'kg', 10, 120], ['bone', 'Bone mass', 'kg', .5, 8],
   ['water', 'Body water', '%', 20, 80], ['bmr', 'Metabolic rate', 'kcal', 500, 5000], ['metAge', 'Metabolic age', 'years', 5, 120], ['physique', 'Physique rating', '', 1, 9], ['waist', 'Waist', 'cm', 40, 200], ['hip', 'Hips', 'cm', 50, 220], ['neck', 'Neck', 'cm', 20, 70]];
 export const byDate = list => [...list].sort((a, b) => a.date < b.date ? -1 : 1);
+const having = (list, k) => byDate(list).filter(x => x[k]);
+// Entries can be partly filled in, so take the newest value of each measurement. `on` says which day each came from.
+export function latest(list, maxAge = Infinity) {
+  const s = byDate(list), last = s.at(-1), out = { date: last.date, on: {} };
+  for (const [k] of FIELDS) { const x = having(s, k).at(-1); if (x && diff(x.date, last.date) <= maxAge) { out[k] = x[k]; out.on[k] = x.date } }
+  return out;
+}
 
 // Ranges only make sense for adults, and not during pregnancy or breastfeeding.
 export const canRate = (p, day) => !!p.height && !!p.born && !p.expecting && age(p.born, day) >= 18;
@@ -27,24 +34,25 @@ export const boneAverage = kg => kg < 50 ? 1.95 : kg <= 75 ? 2.4 : 2.95;
 
 // Fell 5% or more within about six months, compared with the highest weight in that time.
 export function fastLoss(list) {
-  const s = byDate(list), last = s.at(-1); if (!last) return 0;
+  const s = having(list, 'weight'), last = s.at(-1); if (!last) return 0;
   const top = Math.max(...s.filter(x => diff(x.date, last.date) <= 183).map(x => x.weight)), pc = (top - last.weight) / top * 100;
   return pc >= 5 ? Math.round(pc) : 0;
 }
 // A likely typo: over 10% away from the entry before it, within 60 days.
 export function bigJump(list, m) {
-  const before = byDate(list.filter(x => x.id !== m.id && x.date <= m.date)).at(-1);
-  return before && diff(before.date, m.date) <= 60 && Math.abs(m.weight - before.weight) / before.weight > .1 ? before : null;
+  const before = having(list, 'weight').filter(x => x.id !== m.id && x.date <= m.date).at(-1);
+  return m.weight && before && diff(before.date, m.date) <= 60 && Math.abs(m.weight - before.weight) / before.weight > .1 ? before : null;
 }
+export const RECENT = 60; // days: older readings are still shown, but no longer used for tips
 // Muscle down 4% or more since the highest reading in six months. Smaller changes are just the scale.
 export function muscleLoss(list) {
-  const s = byDate(list), last = s.at(-1); if (!last?.muscle) return false;
-  const top = Math.max(...s.filter(x => x.muscle && diff(x.date, last.date) <= 183).map(x => x.muscle));
+  const s = having(list, 'muscle'), last = s.at(-1); if (!last || diff(last.date, byDate(list).at(-1).date) > RECENT) return false;
+  const top = Math.max(...s.filter(x => diff(x.date, last.date) <= 183).map(x => x.muscle));
   return (top - last.muscle) / top >= .04;
 }
 // Weight has stayed within 2% for at least four weeks.
 export function steady(list) {
-  const s = byDate(list), last = s.at(-1), near = s.filter(x => diff(x.date, last.date) <= 120), w = near.map(x => x.weight);
+  const s = having(list, 'weight'), last = s.at(-1), near = s.filter(x => diff(x.date, last.date) <= 120), w = near.map(x => x.weight);
   return near.length > 2 && diff(near[0].date, last.date) >= 28 && (Math.max(...w) - Math.min(...w)) / Math.max(...w) <= .02;
 }
 export const TIPS = {
@@ -69,7 +77,9 @@ export const DOCTOR = ['loss', 'under', 'lowFat', 'visceral', 'support'];
 // The most useful tips, at most four. Doctor advice comes first and is never cut.
 // now: { period, soon, unwell } says what her cycle and the last two days' log show.
 export function ideas(list, p, now = {}) {
-  const s = byDate(list), m = s.at(-1), was = s.at(-2), b = bmi(m.weight, p.height), r = m.fat ? usual('fat', m, p) : null, out = [], add = (yes, k) => { if (yes) out.push(k) };
+  const s = having(list, 'weight'), m = latest(list, RECENT), was = s.at(-2);
+  if (!m.weight) return []; // nothing fair to say without a recent weight
+  const b = bmi(m.weight, p.height), r = m.fat ? usual('fat', m, p) : null, out = [], add = (yes, k) => { if (yes) out.push(k) };
   const under = b < BMI[0], over = b >= BMI[1], low = !!r && m.fat < r[0], high = !!r && m.fat > r[1], loss = fastLoss(s) > 0, weak = muscleLoss(s), eat = under || low; // eat: no exercise push
   add(loss, 'loss'); add(under, 'under'); add(low && !under, 'lowFat'); add(m.visceral > 12, 'visceral'); add(b >= BMI[2], 'support');
   add(now.unwell, 'rest');

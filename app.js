@@ -79,6 +79,7 @@ function sheet(title, fields, val, onSave, onDelete, extra = '', check) {
   s.innerHTML = `<form><h2>${esc(title)}</h2>${extra}${fields.map(([k, label, type, opt]) => {
     const v = val[k] ?? '';
     if (type === 'select') return `<label for="s-${k}">${label}</label><select id="s-${k}">${opt.map(o => Array.isArray(o) ? o : [o, o]).map(([o, t]) => `<option value="${esc(o)}"${o === v ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
+    if (type === 'say') return `<p>${label}</p>`;
     if (type === 'head') return `<h3>${label}</h3>`;
     if (type === 'num') return `<label for="s-${k}">${label}</label><input id="s-${k}" inputmode="decimal" value="${esc(v)}" maxlength="7" autocomplete="off">`;
     if (type === 'check') return `<label class="check"><input id="s-${k}" type="checkbox"${v ? ' checked' : ''}> ${label}</label>`;
@@ -89,7 +90,7 @@ function sheet(title, fields, val, onSave, onDelete, extra = '', check) {
   if (onDelete) s.querySelector('[data-del]').onclick = () => { s.close(); onDelete() };
   s.querySelector('form').onsubmit = e => {
     e.preventDefault(); const out = {};
-    for (const [k, , type] of fields) { if (type === 'head') continue; const x = s.querySelector('#s-' + k), v = x.value.trim(); out[k] = type === 'check' ? x.checked : type === 'num' && v ? Number(v.replace(',', '.')) : v }
+    for (const [k, , type] of fields) { if (type === 'head' || type === 'say') continue; const x = s.querySelector('#s-' + k), v = x.value.trim(); out[k] = type === 'check' ? x.checked : type === 'num' && v ? Number(v.replace(',', '.')) : v }
     const said = check?.(out), now = JSON.stringify(out), save = s.querySelector('.main'); // { bad } can't be saved, { odd } can after a second tap
     if (said && (said.bad || agreed !== now)) { agreed = said.bad ? null : now; s.querySelector('.err').textContent = said.bad || said.odd; save.textContent = said.bad ? 'Save' : 'Save anyway'; return }
     s.close(); onSave(out);
@@ -131,15 +132,15 @@ function profileSheet() {
 function weighSheet(id) {
   const it = d.weighs.find(x => x.id === id), label = k => { const [, name, unit] = B.FIELDS.find(f => f[0] === k); return name + (unit ? ` (${unit})` : '') };
   const f = k => [k, label(k), 'num'];
-  sheet(it ? 'Edit measurements' : 'Add measurements', [['date', 'Date', 'date', 1], f('weight'), ['h1', 'From a smart scale (optional)', 'head'], ...['fat', 'visceral', 'muscle', 'bone', 'water', 'bmr', 'metAge', 'physique'].map(f), ['h2', 'Tape measure (optional)', 'head'], ...['waist', 'hip', 'neck'].map(f), ['note', 'Note', 'area']],
+  sheet(it ? 'Edit measurements' : 'Add measurements', [['h0', 'Fill in what you have. You can leave the rest empty and add it later.', 'say'], ['date', 'Date', 'date', 1], f('weight'), ['h1', 'From a smart scale (optional)', 'head'], ...['fat', 'visceral', 'muscle', 'bone', 'water', 'bmr', 'metAge', 'physique'].map(f), ['h2', 'Tape measure (optional)', 'head'], ...['waist', 'hip', 'neck'].map(f), ['note', 'Note', 'area']],
     it || { date: today() }, v => change(it ? 'Saved' : 'Added', () => { chartAt = -1; it ? Object.assign(d.weighs.find(x => x.id === id), v) : d.weighs.push({ ...v, id: uid() }) }),
     it && (() => change('Deleted', () => { chartAt = -1; d.weighs = d.weighs.filter(x => x.id !== id) })), '',
     v => {
       if (!v.date || v.date > today()) return { bad: 'Check the date.' };
-      if (v.weight === '') return { bad: 'Add her weight.' };
+      if (!B.FIELDS.some(([k]) => v[k] !== '')) return { bad: 'Fill in at least one measurement.' };
       for (const [k, name, unit, lo, hi] of B.FIELDS) if (v[k] !== '' && !(v[k] >= lo && v[k] <= hi)) return { bad: `${name} should be a number from ${lo} to ${hi}${unit ? ' ' + unit : ''}.` };
-      if ((v.muscle || 0) + (v.bone || 0) > v.weight) return { bad: 'Muscle and bone add up to more than her weight.' };
-      if (d.weighs.some(x => x.date === v.date && x.id !== id)) return { bad: 'There is already an entry for this date. Edit that one instead.' };
+      if (v.weight && (v.muscle || 0) + (v.bone || 0) > v.weight) return { bad: 'Muscle and bone add up to more than her weight.' };
+      if (d.weighs.some(x => x.date === v.date && x.id !== id)) return { bad: 'There is already an entry for this date. Tap Edit on it to add what is missing.' };
       const was = B.bigJump(d.weighs, { ...v, id }); return was && { odd: `That is a big change from ${num(was.weight)} kg on ${fmt(was.date)}. Is it right?` };
     });
 }
@@ -164,29 +165,30 @@ function trend() { // one measurement at a time; tap a point to read it
 }
 function bodyNow() { // what her cycle and recent log add to the tips, only while cycle tracking is on
   if (!d.cycleOn) return {};
-  const t = today(), s = C.cycleStats(d.periods, t), latest = B.byDate(d.weighs).at(-1), logs = [t, C.addDays(t, -1)].map(x => d.logs[x] || {});
-  return { period: !!C.periodOn(d.periods, t, s.length, t), soon: !!s.last && !s.unsure && s.day <= s.cycle && s.day > s.cycle - 7 && C.diff(latest.date, t) <= 3,
+  const t = today(), s = C.cycleStats(d.periods, t), latest = B.byDate(d.weighs).filter(x => x.weight).at(-1), logs = [t, C.addDays(t, -1)].map(x => d.logs[x] || {});
+  return { period: !!C.periodOn(d.periods, t, s.length, t), soon: !!s.last && !s.unsure && s.day <= s.cycle && s.day > s.cycle - 7 && !!latest && C.diff(latest.date, t) <= 3,
     unwell: logs.some(l => ['tired', 'cramps', 'headache'].some(k => l[k])) };
 }
 function bodyView() {
   if (!d.bodyOn) return `${seg()}<section class="gate"><h2>Ask her first</h2><p>Weight and body measurements are personal, and can be a sensitive subject. Turn this on only if she wants it. She chooses what is recorded, and can ask you to show, change or delete it at any time.</p><div class="acts"><button class="main" id="bodyon">She wants this, turn it on</button></div></section>`;
-  const p = d.body, list = B.byDate(d.weighs), m = list.at(-1), was = list.at(-2);
+  const p = d.body, list = B.byDate(d.weighs), m = list.length ? B.latest(list) : null, was = list.filter(x => x.weight).at(-2);
   if (!p.height || !p.born) return `${seg()}<section class="gate"><h2>Start with her height</h2><p>Height and date of birth are needed for BMI and metabolic rate.</p><div class="acts"><button class="main" data-profile>Add her details</button></div></section>`;
   const tools = `<div class="acts mid"><button class="main" data-weigh="">Add measurements</button><button data-profile>Her details</button></div>`;
   if (!m) return `${seg()}<section class="hero"><strong class="count">No entries yet</strong><p>Add her weight, and anything else her scale shows.</p>${tools}</section>`;
-  const rate = B.canRate(p, m.date), y = B.age(p.born, m.date), b = B.bmi(m.weight, p.height), [lo, hi] = B.healthyKg(p.height), gone = was ? m.weight - was.weight : 0;
+  const rate = B.canRate(p, m.date), y = B.age(p.born, m.date), b = m.weight && B.bmi(m.weight, p.height), [lo, hi] = B.healthyKg(p.height), gone = was ? m.weight - was.weight : 0, old = k => m.on[k] < m.date ? `. From ${fmt(m.on[k])}` : ''; // say when a value is from an earlier entry
   const stat = (name, value, note = '') => `<li><b>${name}</b><strong>${value}</strong>${note ? `<span>${note}</span>` : ''}</li>`;
-  const ranged = (k, name, unit = '') => { if (!m[k]) return ''; const r = rate && B.usual(k, m, p); return stat(name, num(m[k]) + unit, r ? `${B.place(m[k], r)} (${r[0]} to ${r[1]}${unit})` : '') };
-  const tape = !m.fat && m.waist && m.hip && m.neck ? B.tapeFat(p.height, m.waist, m.hip, m.neck) : NaN;
+  const ranged = (k, name, unit = '') => { if (!m[k]) return ''; const r = rate && B.usual(k, m, p); return stat(name, num(m[k]) + unit, (r ? `${B.place(m[k], r)} (${r[0]} to ${r[1]}${unit})` : '') + old(k)) };
+  const tape = (!m.fat || m.on.fat < m.on.waist) && m.waist && m.hip && m.neck ? B.tapeFat(p.height, m.waist, m.hip, m.neck) : NaN;
+  const mus = list.filter(x => x.muscle).at(-1);
   const stats = [stat('Height', `${num(p.height)} cm`), rate ? stat('Healthy weight', `${lo} to ${hi} kg`, 'For her height, using the range for Asian adults') : '',
     ranged('fat', 'Body fat', '%'), tape > 5 && tape < 70 ? stat('Body fat, from tape', `About ${Math.round(tape)}%`, 'Very rough. It can be 8 points off or more') : '', ranged('visceral', 'Visceral fat rating'),
-    m.muscle ? stat('Muscle mass', `${num(m.muscle)} kg`, `${Math.round(m.muscle / m.weight * 100)}% of her weight`) : '', m.bone ? stat('Bone mass', `${num(m.bone, 2)} kg`, rate ? `Average for her weight is ${B.boneAverage(m.weight)} kg. Not a test of bone strength` : '') : '', ranged('water', 'Body water', '%'),
-    m.bmr ? stat('Metabolic rate', `${num(m.bmr, 0)} kcal a day`, 'From her scale, at complete rest') : rate ? stat('Metabolic rate', `About ${B.restKcal(m.weight, p.height, y)} kcal a day`, 'Estimated, at complete rest. She needs more than this to live and move') : '',
-    m.metAge ? stat('Metabolic age', num(m.metAge, 0), `She is ${y}. Each scale brand works this out differently`) : '', m.physique ? stat('Physique rating', `${num(m.physique, 0)} of 9`, `Tanita calls this "${B.RATING[Math.round(m.physique)].toLowerCase()}". It describes fat and muscle, not looks`) : ''].join('');
-  return `${seg()}<section class="hero"><strong class="count">${num(m.weight)} kg</strong><p>${fmt(m.date, { day: 'numeric', month: 'long' })}${was ? `. ${Math.abs(gone) < .05 ? 'Same as' : `${num(Math.abs(gone))} kg ${gone > 0 ? 'more' : 'less'} than`} ${fmt(was.date)}` : ''}</p>${rate ? `<h3>BMI</h3>${bmiBar(b)}` : `<p>${p.expecting ? 'BMI and healthy ranges are hidden, because they don\'t apply during pregnancy or breastfeeding. Follow her doctor\'s or midwife\'s advice.' : 'BMI and healthy ranges are hidden, because these are only for adults.'}</p>`}${tools}</section>
-  <section><h2>Latest results</h2><ul class="stats">${stats}</ul><p class="small">Home scales estimate everything except weight. Water, food and her cycle can shift the numbers, so look at the trend over weeks. Measure at the same time of day.</p></section>
-  ${trend()}${rate ? `<section><h2>What could help</h2>${B.ideas(list, p, bodyNow()).map(k => B.TIPS[k]).map(([t, x]) => `<div class="odd"><h3>${t}</h3><p>${x}</p></div>`).join('')}<p class="small">General ideas, not medical advice. Offer to join in, and let her decide. If weight or food starts to cause worry, stop logging and talk to a doctor.</p></section>` : ''}
-  <section><h2>All entries</h2><ul>${[...list].reverse().map(x => `<li><button class="row" data-weigh="${esc(x.id)}"><b>${num(x.weight)} kg</b><span>${[fmt(x.date, { day: 'numeric', month: 'short', year: 'numeric' }), x.fat && `Fat ${num(x.fat)}%`, x.muscle && `Muscle ${num(x.muscle)} kg`, x.note && esc(x.note)].filter(Boolean).join(' · ')}</span></button><button class="had" data-weigh="${esc(x.id)}" aria-label="Edit ${fmt(x.date)}">Edit</button></li>`).join('')}</ul></section>`;
+    m.muscle ? stat('Muscle mass', `${num(m.muscle)} kg`, (mus.weight ? `${Math.round(m.muscle / mus.weight * 100)}% of her weight` : '') + old('muscle')) : '', m.bone ? stat('Bone mass', `${num(m.bone, 2)} kg`, (rate && m.weight ? `Average for her weight is ${B.boneAverage(m.weight)} kg. Not a test of bone strength` : '') + old('bone')) : '', ranged('water', 'Body water', '%'),
+    m.bmr ? stat('Metabolic rate', `${num(m.bmr, 0)} kcal a day`, 'From her scale, at complete rest' + old('bmr')) : rate && m.weight ? stat('Metabolic rate', `About ${B.restKcal(m.weight, p.height, y)} kcal a day`, 'Estimated, at complete rest. She needs more than this to live and move') : '',
+    m.metAge ? stat('Metabolic age', num(m.metAge, 0), `She is ${y}. Each scale brand works this out differently${old('metAge')}`) : '', m.physique ? stat('Physique rating', `${num(m.physique, 0)} of 9`, `Tanita calls this "${B.RATING[Math.round(m.physique)].toLowerCase()}". It describes fat and muscle, not looks${old('physique')}`) : ''].join('');
+  return `${seg()}<section class="hero"><strong class="count">${m.weight ? num(m.weight) + ' kg' : 'No weight yet'}</strong><p>${m.weight ? fmt(m.on.weight, { day: 'numeric', month: 'long' }) : 'Add it when you can to see her BMI.'}${was ? `. ${Math.abs(gone) < .05 ? 'Same as' : `${num(Math.abs(gone))} kg ${gone > 0 ? 'more' : 'less'} than`} ${fmt(was.date)}` : ''}</p>${rate ? b ? `<h3>BMI</h3>${bmiBar(b)}` : '' : `<p>${p.expecting ? 'BMI and healthy ranges are hidden, because they don\'t apply during pregnancy or breastfeeding. Follow her doctor\'s or midwife\'s advice.' : 'BMI and healthy ranges are hidden, because these are only for adults.'}</p>`}${tools}</section>
+  <section><h2>Latest results</h2><ul class="stats">${stats}</ul><p class="small">Home scales estimate everything except weight. Water, food and her cycle can shift the numbers, so look at the trend over weeks. Measure at the same time of day. Anything you skipped shows her last reading and its date.</p></section>
+  ${trend()}${rate ? `<section><h2>What could help</h2>${B.ideas(list, p, bodyNow()).map(k => B.TIPS[k]).map(([t, x]) => `<div class="odd"><h3>${t}</h3><p>${x}</p></div>`).join('') || empty('Add a recent weight to see suggestions.')}<p class="small">General ideas, not medical advice. Offer to join in, and let her decide. If weight or food starts to cause worry, stop logging and talk to a doctor.</p></section>` : ''}
+  <section><h2>All entries</h2><ul>${[...list].reverse().map(x => `<li><button class="row" data-weigh="${esc(x.id)}"><b>${x.weight ? num(x.weight) + ' kg' : 'Weight not added'}</b><span>${[fmt(x.date, { day: 'numeric', month: 'short', year: 'numeric' }), x.fat && `Fat ${num(x.fat)}%`, x.muscle && `Muscle ${num(x.muscle)} kg`, !x.weight && !x.fat && !x.muscle && B.FIELDS.filter(([k]) => x[k]).slice(0, 2).map(([k, n, u]) => `${n} ${num(x[k])}${u && ' ' + u}`).join(', '), x.note && esc(x.note)].filter(Boolean).join(' · ')}</span></button><button class="had" data-weigh="${esc(x.id)}" aria-label="Edit ${fmt(x.date)}">Edit</button></li>`).join('')}</ul></section>`;
 }
 
 /* ---- views ---- */

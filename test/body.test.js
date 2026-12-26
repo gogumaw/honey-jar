@@ -45,6 +45,14 @@ test('no combination contradicts itself', () => {
     }
   a.deepEqual([...used].sort(), Object.keys(B.TIPS).sort()); console.log(`# ${n} results checked, ${used.size} tips, ${sets.size} different sets`);
 });
+test('partly filled entries keep the last known values', () => {
+  const l = [m('2026-01-01', 55, { fat: 36, muscle: 38 }), m('2026-01-20', 55.5), m('2026-01-25', '', { water: 50, fat: '' })], x = B.latest(l);
+  a.deepEqual([x.weight, x.fat, x.water, x.muscle], [55.5, 36, 50, 38]); a.deepEqual([x.on.weight, x.on.fat], ['2026-01-20', '2026-01-01']);
+  a.ok(at(l).includes('tone')); // a recent body fat still counts
+  a.ok(!at([...l, m('2026-06-01', 55)]).includes('tone')); // an old one doesn't
+  a.deepEqual(at([m('2026-01-01', '', { fat: 30 })]), []); a.equal(B.fastLoss([m('2026-01-01', '', { fat: 30 })]), 0);
+  a.equal(B.bigJump(l, m('2026-01-26', '')), null); a.equal(B.bigJump(l, m('2026-01-26', 70)).weight, 55.5);
+});
 test('likely typos are noticed', () => {
   a.ok(B.bigJump([m('2026-01-01', 56)], m('2026-01-10', 65))); a.equal(B.bigJump([m('2026-01-01', 56)], m('2026-01-10', 58)), null); a.equal(B.bigJump([], m('2026-01-10', 58)), null);
 });
