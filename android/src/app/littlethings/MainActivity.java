@@ -53,9 +53,9 @@ public class MainActivity extends Activity {
     String path = u.getPath() == null ? "" : u.getPath().substring(1);
     try {
       if (!HOST.equals(u.getHost()) || path.contains("..")) throw new IOException("blocked");
-      String type = path.endsWith(".js") ? "text/javascript" : path.endsWith(".css") ? "text/css" : path.endsWith(".png") ? "image/png"
+      String type = path.endsWith(".js") ? "text/javascript" : path.endsWith(".css") ? "text/css" : path.endsWith(".png") ? "image/png" : path.endsWith(".woff2") ? "font/woff2"
           : path.endsWith(".html") ? "text/html" : "application/json";
-      return new WebResourceResponse(type, type.startsWith("image") ? null : "utf-8", getAssets().open(path));
+      return new WebResourceResponse(type, type.startsWith("image") || type.startsWith("font") ? null : "utf-8", getAssets().open(path));
     } catch (IOException e) {
       return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found", new HashMap<String, String>(), new ByteArrayInputStream(new byte[0]));
     }

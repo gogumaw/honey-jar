@@ -31,6 +31,35 @@ export function fertile(s, today) {
   return [s.last.s, ...(today <= s.next ? [s.next] : [])].map(x => ({ from: addDays(x, a - 1), to: addDays(x, b - 1) }));
 }
 
+// Phases are estimated from her usual cycle: ovulation is taken as 14 days before the next period.
+const ovulation = s => Math.max(s.length + 3, s.cycle - 14);
+export function phaseOf(n, s) {
+  const o = ovulation(s);
+  return n <= s.length ? 'period' : Math.abs(n - o) <= 1 ? 'ovulation' : n < o ? 'follicular' : 'luteal';
+}
+// Textbook hormone shapes, 0 to 1. Points are [position, level]: 0 to 1 is day 1 to ovulation, 1 to 2 is ovulation to the end.
+const SHAPES = {
+  estrogen: [[0, .14], [.45, .28], [.86, .95], [1.06, .42], [1.5, .62], [2, .14]],
+  progesterone: [[0, .06], [.95, .08], [1.5, .82], [1.7, .74], [2, .08]],
+  lh: [[0, .1], [.76, .14], [.93, 1], [1.12, .14], [2, .08]],
+  fsh: [[0, .3], [.3, .34], [.76, .2], [.93, .48], [1.15, .16], [1.8, .1], [2, .24]]
+};
+export function hormone(id, n, s) {
+  const o = ovulation(s), x = Math.min(2, Math.max(0, n <= o ? (n - 1) / (o - 1) : 1 + (n - o) / Math.max(1, s.cycle - o)));
+  const p = SHAPES[id], i = Math.max(1, p.findIndex(q => q[0] >= x)), [a, b] = [p[i - 1], p[i]], t = (x - a[0]) / (b[0] - a[0]);
+  return a[1] + (b[1] - a[1]) * (1 - Math.cos(Math.PI * t)) / 2;
+}
+// What was logged around this day in earlier cycles, most frequent first.
+export function patterns(periods, logs, last, n) {
+  const list = periods.filter(p => p.s <= last.s).sort((a, b) => a.s < b.s ? -1 : 1), seen = {};
+  list.slice(0, -1).forEach((p, i) => {
+    const ids = new Set();
+    for (const k of [n - 2, n - 1, n]) { const day = addDays(p.s, k); if (k >= 0 && day < list[i + 1].s) Object.keys(logs[day] || {}).forEach(x => ids.add(x)) }
+    ids.forEach(x => seen[x] = (seen[x] || 0) + 1);
+  });
+  return Object.entries(seen).sort((a, b) => b[1] - a[1]).map(([id, times]) => ({ id, times }));
+}
+
 // Last day to colour in: the logged end, or up to today while a period is still open.
 export const endOf = (p, length, today) => {
   if (p.e) return p.e;
@@ -121,12 +150,33 @@ export async function open(text, key) { // throws when the passcode is wrong
   return JSON.parse(new TextDecoder().decode(pt));
 }
 
-export const blank = name => ({ v: 1, name, since: '', cycleOn: false, fertileOn: false, periods: [], notes: {}, foods: [], things: [], dates: [] });
+export const blank = name => ({ v: 1, name, since: '', cycleOn: false, fertileOn: false, periods: [], notes: {}, logs: {}, customs: [], foods: [], things: [], wishes: [], dates: [] });
+// Fill in anything an older version did not save, and move old gift ideas into the wishlist.
+export function upgrade(d) {
+  const out = { ...blank(d.name), ...d }, old = out.things.filter(x => x.kind === 'Gift ideas');
+  if (!old.length) return out;
+  return { ...out, things: out.things.filter(x => x.kind !== 'Gift ideas'),
+    wishes: [...out.wishes, ...old.map(x => ({ id: x.id, type: 'Gift', text: x.text, detail: '', price: '', step: '0', on: '', said: '', note: x.note || '' }))] };
+}
+// The next occasion to prepare a gift for, within 60 days, with the gifts saved for it.
+export function giftFor(d, today) {
+  const gifts = d.wishes.filter(w => w.type === 'Gift' && w.step !== '2'), known = new Set(['since', ...d.dates.map(x => x.id)]);
+  const list = d.dates.map(x => ({ id: x.id, name: x.name, date: nextDate(x, today) }));
+  if (d.since) { const date = nextDate({ date: d.since, yearly: true }, today); if (date > d.since) list.push({ id: 'since', name: 'Your anniversary', date }) }
+  return list.filter(x => x.date >= today && diff(today, x.date) <= 60).sort((a, b) => a.date < b.date ? -1 : 1).map(x => {
+    const usual = x.id === 'since' || /birthday|anniversary|valentine|christmas/i.test(x.name);
+    const mine = gifts.filter(w => w.on === x.id || usual && w.step === '0' && !known.has(w.on));
+    return { ...x, usual, ideas: mine.filter(w => w.step === '0').length, bought: mine.filter(w => w.step === '1').length };
+  }).find(x => x.usual || x.ideas || x.bought) || null;
+}
 export function demo(today) {
   const ago = n => addDays(today, -n), y = +today.slice(0, 4);
   return { v: 1, name: 'Mia', since: ago(167), cycleOn: true, fertileOn: true,
     periods: [[95, 91], [67, 62], [38, 34], [10, 6]].map(([s, e], i) => ({ id: 'p' + i, s: ago(s), e: ago(e) })),
     notes: { [ago(10)]: 'Cramps. Hot water bottle and ginger tea helped.' },
+    logs: { [ago(67)]: { cramps: 2, sweet: 1, tired: 2 }, [ago(57)]: { energised: 2, happy: 2 }, [ago(38)]: { cramps: 3, chocolate: 1, headache: 1 },
+      [ago(28)]: { happy: 2, salty: 1 }, [ago(16)]: { irritable: 1, chocolate: 1, sore: 2 }, [ago(10)]: { cramps: 3, tired: 2, chocolate: 1 }, [ago(9)]: { cramps: 2, sad: 1 }, [today]: { calm: 1 } },
+    customs: [],
     foods: [
       { id: 'f1', name: 'Laksa', kind: 'Loves', note: 'Extra tofu, less spicy', had: [ago(3)] },
       { id: 'f2', name: 'Mango sticky rice', kind: 'Loves', note: '', had: [ago(12)] },
@@ -137,8 +187,13 @@ export function demo(today) {
       { id: 't1', kind: 'Loves', text: 'Rainy evenings and old films', note: '' },
       { id: 't2', kind: 'Loves', text: 'Sunflowers', note: 'More than roses' },
       { id: 't3', kind: 'Dislikes', text: 'Loud restaurants', note: '' },
-      { id: 't4', kind: 'Gift ideas', text: 'Film camera', note: 'Stopped at the shop window twice' },
       { id: 't5', kind: 'Sizes', text: 'Ring size 12', note: 'Shoes EU 37' }],
+    wishes: [
+      { id: 'w1', type: 'Gift', text: 'Film camera', detail: 'Black, 35mm', price: 'RM 350', step: '0', on: 'd1', said: ago(20), note: 'Stopped at the shop window twice' },
+      { id: 'w2', type: 'Gift', text: 'Silver bracelet', detail: 'Thin chain', price: 'RM 120', step: '1', on: 'd1', said: ago(41), note: '' },
+      { id: 'w3', type: 'Place', text: 'Cameron Highlands', detail: '', price: '', step: '0', on: '', said: ago(8), note: 'Wants to pick strawberries' },
+      { id: 'w4', type: 'To do', text: 'Pottery class', detail: '', price: '', step: '1', on: '', said: ago(30), note: '' },
+      { id: 'w5', type: 'Place', text: 'Night market', detail: '', price: '', step: '2', on: '', said: ago(60), note: '' }],
     dates: [
       { id: 'd1', name: "Mia's birthday", date: `${y - 25}${addDays(today, 23).slice(4)}`, yearly: true },
       { id: 'd3', name: 'Concert night', date: addDays(today, 9), yearly: false }] };

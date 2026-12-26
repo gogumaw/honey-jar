@@ -36,6 +36,28 @@ test('milestones run to 100 years and the anniversary repeats', () => {
   const t = C.calendar({ since: '2024-02-29', dates: [] }, '2026-12-25').text;
   a.ok(t.includes('UID:anniversary@little-things')); a.ok(t.includes('DTSTART;VALUE=DATE:20290228')); a.ok(t.includes('BYMONTHDAY=-1'));
 });
+test('phases, hormone shapes and patterns', () => {
+  const s = { cycle: 28, length: 5 };
+  a.deepEqual([1, 5, 6, 12, 13, 14, 15, 16, 28, 35].map(n => C.phaseOf(n, s)[0]), ['p', 'p', 'f', 'f', 'o', 'o', 'o', 'l', 'l', 'l']);
+  for (const id of ['estrogen', 'progesterone', 'lh', 'fsh']) for (const c of [20, 28, 45]) for (let n = 1; n <= c + 9; n += .5) { const v = C.hormone(id, n, { cycle: c, length: 5 }); a.ok(v >= 0 && v <= 1, `${id} ${c} ${n} ${v}`) }
+  a.ok(C.hormone('lh', 13, s) > .9); a.ok(C.hormone('progesterone', 21, s) > .7);
+  const p = P('2026-01-01', '2026-01-29', '2026-02-26'), logs = { '2026-01-02': { cramps: 2 }, '2026-01-30': { cramps: 1, sweet: 1 }, '2026-02-27': { sad: 1 }, '2026-01-28': { tired: 1 } };
+  a.deepEqual(C.patterns(p, logs, p[2], 2), [{ id: 'cramps', times: 2 }, { id: 'sweet', times: 1 }]);
+});
+test('upgrade moves old gift ideas once and keeps the rest', () => {
+  const old = { v: 1, name: 'A', foods: [], dates: [], things: [{ id: 't1', kind: 'Loves', text: 'Tea', note: '' }, { id: 't2', kind: 'Gift ideas', text: 'Camera', note: 'Shop' }] };
+  const n = C.upgrade(old); a.deepEqual(n.things.map(x => x.id), ['t1']); a.equal(n.wishes.length, 1);
+  a.deepEqual([n.wishes[0].text, n.wishes[0].note, n.wishes[0].step, n.wishes[0].type], ['Camera', 'Shop', '0', 'Gift']);
+  a.deepEqual(C.upgrade(n), n); a.equal(old.things.length, 2);
+});
+test('gift reminder picks the right date and counts', () => {
+  const w = (id, step, on = '', type = 'Gift') => ({ id, step, on, type }), base = { since: '', dates: [{ id: 'c', name: 'Concert', date: '2026-01-05', yearly: false }, { id: 'b', name: 'Birthday', date: '2000-01-20', yearly: true }], wishes: [w('1', '0'), w('2', '0', 'b'), w('3', '1', 'b'), w('4', '2', 'b'), w('5', '0', 'gone'), w('6', '0', '', 'Place')] };
+  let g = C.giftFor(base, '2026-01-01'); a.deepEqual([g.id, g.ideas, g.bought], ['b', 3, 1]);
+  g = C.giftFor({ ...base, wishes: [w('1', '0', 'c')] }, '2026-01-01'); a.deepEqual([g.id, g.ideas], ['c', 1]);
+  a.equal(C.giftFor(base, '2026-05-01'), null);
+  g = C.giftFor({ ...base, since: '2025-02-10', dates: [], wishes: [] }, '2026-01-20'); a.deepEqual([g.id, g.date, g.ideas], ['since', '2026-02-10', 0]);
+  a.equal(C.giftFor({ ...base, since: '2026-01-20', dates: [], wishes: [] }, '2026-01-20'), null);
+});
 test('calendar file has reminders, escapes text and holds no private data', () => {
   const x = { ...C.demo('2026-12-25'), dates: [{ id: 'z', name: 'Dinner; her, me ' + '♥'.repeat(40), date: '2020-12-30', yearly: true }] }, { text, count } = C.calendar(x, '2026-12-25');
   a.ok(count > 5); a.ok(text.includes('SUMMARY:6 months together')); a.ok(text.includes('DTSTART;VALUE=DATE:20261230')); a.ok(text.includes('RRULE:FREQ=YEARLY'));
