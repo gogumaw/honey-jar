@@ -247,7 +247,7 @@ const V = {
     <div class="cal">${['M', 'T', 'W', 'T', 'F', 'S', 'S'].map(x => `<span>${x}</span>`).join('')}${'<span></span>'.repeat(lead)}${days}</div>
     <p class="small">Tap a day to log a period, how she felt or a note. Outlined days are estimates${s.known ? ` from ${plural(s.known, 'past cycle')}` : ' based on a typical 28 days'}. Never use them for contraception or medical decisions.</p>
     ${d.fertileOn ? `<p class="small"><i class="key"></i><b>Yellow days: higher chance of pregnancy.</b> This is a rough guess from dates alone. Pregnancy is possible on any day, including unmarked days and during a period. To avoid pregnancy, use contraception. After unprotected sex, ask a pharmacist or doctor quickly, because emergency contraception works best early.</p>` : '<div class="acts"><button data-fer>Show chance of pregnancy</button></div>'}</section>
-    <section><h2>History</h2><ul>${hist.map(p => `<li><button class="row" data-day="${p.s}"><b>${fmt(p.s, { day: 'numeric', month: 'short', year: 'numeric' })}</b><span>${p.e ? plural(C.diff(p.s, p.e) + 1, 'day') : 'End not logged'}</span></button></li>`).join('')}</ul>${hist.length ? '' : empty('Nothing logged yet.')}</section>`;
+    <section><h2>History</h2><ul>${hist.map(p => `<li><button class="row" data-period="${esc(p.id)}"><b>${fmt(p.s, { day: 'numeric', month: 'short', year: 'numeric' })}</b><span>${p.e ? plural(C.diff(p.s, p.e) + 1, 'day') : 'End not logged'}</span></button><button class="had" data-period="${esc(p.id)}" aria-label="Edit period from ${fmt(p.s)}">Edit</button></li>`).join('')}</ul>${hist.length ? '' : empty('Nothing logged yet.')}</section>`;
   },
   food() { return listView('foods', FOOD, x => x.name, 'food', 'What does she love to eat? Add the first one.',
     x => { const had = x.had.includes(today()); return ['Avoid', 'Allergy'].includes(x.kind) ? '' : `<button class="had" data-had="${esc(x.id)}" aria-pressed="${had}">${had ? 'Had today' : 'Ate today'}</button>` },
@@ -284,13 +284,28 @@ function render() {
   if (tab === 'cycle') startStrip();
 }
 
+/* ---- change a logged period ---- */
+function periodSheet(id) {
+  const p = d.periods.find(x => x.id === id), length = C.cycleStats(d.periods, today()).length;
+  const el = sheet('Change this period', [['s', 'Started', 'date', 1], ['e', 'Ended (leave empty if not logged)', 'date']], { s: p.s, e: p.e || '' }, () => {},
+    () => change('Period removed', () => { d.periods = d.periods.filter(x => x.id !== id) }));
+  const [s, e] = ['s', 'e'].map(k => el.querySelector('#s-' + k)), err = document.createElement('p');
+  err.className = 'err'; err.setAttribute('role', 'alert'); el.querySelector('form > .acts:last-child').before(err); s.max = e.max = today();
+  el.querySelector('form').noValidate = true; // our own messages say what is wrong
+  el.querySelector('form').onsubmit = ev => {
+    ev.preventDefault(); const bad = s.validity.badInput || e.validity.badInput ? 'Check the dates.' : C.periodError(d.periods, id, s.value, e.value, length, today());
+    if (bad) return err.textContent = bad;
+    el.close(); change('Period changed', () => { Object.assign(d.periods.find(x => x.id === id), { s: s.value, e: e.value || null }); sel = 0 });
+  };
+}
+
 /* ---- day sheet ---- */
 function daySheet(day) {
   const s = C.cycleStats(d.periods, today()), on = C.periodOn(d.periods, day, s.length, today()), end = C.canEnd(d.periods, day);
   let log = { ...d.logs[day] }, own = d.customs.map(x => ({ ...x }));
   const pick = (id, label) => `<button type="button" class="pick" data-log="${esc(id)}" aria-pressed="${!!log[id]}"><i>${G.icon(id)}</i>${log[id] ? `<em>${LEVEL[log[id]]}</em>` : ''}<span>${esc(label)}</span></button>`;
   const groups = () => G.GROUPS.map(([g, items]) => `<h3>${g}</h3><div class="picks">${[...items, ...own.filter(x => x.group === g).map(x => [x.id, x.label])].map(x => pick(...x)).join('')}<button type="button" class="pick" data-own="${g}"><i>+</i><span>Add your own</span></button></div>`).join('');
-  const box = `<div class="acts">${on ? '' : '<button type="button" data-do="start">Period started</button>'}${end && end.e !== day ? '<button type="button" data-do="end">Period ended</button>' : ''}${on ? '<button type="button" class="bad" data-do="del">Remove this period</button>' : ''}</div>
+  const box = `<div class="acts">${on ? '' : '<button type="button" data-do="start">Period started</button>'}${end && end.e !== day ? '<button type="button" data-do="end">Period ended</button>' : ''}${on ? '<button type="button" id="dates">Change dates</button><button type="button" class="bad" data-do="del">Remove this period</button>' : ''}</div>
   <p class="small">Tap once for light, again for medium, and again for strong.</p><div id="groups">${groups()}</div>
   <div class="head" id="ownrow" hidden><input id="own" maxlength="24" autocomplete="off" aria-label="Name" placeholder="Name it"><button type="button" id="ownadd">Add</button></div>`;
   const keep = note => { if (note) d.notes[day] = note; else delete d.notes[day]; if (Object.keys(log).length) d.logs[day] = log; else delete d.logs[day]; d.customs = own };
@@ -304,6 +319,7 @@ function daySheet(day) {
   };
   const addOwn = () => { const label = name.value.trim(); if (!label) return; const id = 'x' + uid(); own.push({ id, group, label }); log[id] = 1; name.value = ''; row.hidden = true; draw() };
   el.querySelector('#ownadd').onclick = addOwn; name.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); addOwn() } };
+  if (on) el.querySelector('#dates').onclick = () => { el.close(); periodSheet(on.id) };
   const act = { start: ['Start logged', () => { d.periods = C.startOn(d.periods, day, uid()) }],
     end: ['End logged', () => { d.periods = d.periods.map(p => p.id === end.id ? { ...p, e: day } : p) }],
     del: ['Period removed', () => { d.periods = d.periods.filter(p => p.id !== on.id) }] };
@@ -372,6 +388,7 @@ app.onclick = e => {
   else if (x.step) { const w = d.wishes.find(w => w.id === x.step), to = String(+w.step + 1); change(`Moved to ${WISH[w.type].steps[to].toLowerCase()}`, () => { d.wishes.find(w => w.id === x.step).step = to }) }
   else if (x.edit) edit[x.edit](x.id);
   else if (x.add) edit[x.add]();
+  else if (x.period) periodSheet(x.period);
   else if (x.day) daySheet(x.day);
   else if ('fer' in x) confirmSheet('Show chance of pregnancy?', 'This marks the days when pregnancy is more likely and shows an estimated percentage for each day. Check that she is comfortable with it being here. It is only an estimate and can\'t be used to prevent pregnancy.', 'She agrees, show them', () => change('Chance of pregnancy is on', () => { d.fertileOn = true }));
   else if (x.kind) { kind = x.kind; render() }

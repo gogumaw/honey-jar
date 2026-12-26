@@ -84,6 +84,15 @@ export const endOf = (p, length, today) => {
 export const periodOn = (periods, day, length, today) =>
   periods.find(p => p.s <= day && day <= endOf(p, length, today));
 
+// Why these dates can't be saved for a period, or '' if they are fine. An empty end means it is not logged yet.
+export function periodError(periods, id, s, e, length, today) {
+  if (!s) return 'Add the day it started.';
+  if (s > today || e > today) return 'Dates can\'t be in the future.';
+  if (e && e < s) return 'The end can\'t be before the start.';
+  const to = endOf({ s, e }, length, today), hit = periods.find(p => p.id !== id && p.s <= to && s <= endOf(p, length, today));
+  return hit ? 'These dates overlap another period.' : '';
+}
+
 export function startOn(periods, day, id) {
   const soon = periods.find(p => p.s > day && diff(day, p.s) <= 10);
   if (soon) return periods.map(p => p === soon ? { ...p, s: day } : p); // it began earlier than logged

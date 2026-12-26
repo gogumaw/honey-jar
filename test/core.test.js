@@ -66,6 +66,12 @@ test('chance of pregnancy agrees with published figures', () => {
   a.ok(w(4) > .01 && w(4) < .06, `d4 ${w(4)}`); a.ok(w(7) > .13 && w(7) < .22, `d7 ${w(7)}`); a.ok(w(13) > .49 && w(13) < .59, `d13 ${w(13)}`); a.ok(w(21) > .1, `d21 ${w(21)}`);
   for (const cycle of [18, 24, 28, 35, 50]) for (const known of [0, 6]) for (let n = 1; n <= cycle; n++) { const v = C.chance(n, { cycle, length: 5, known, short: cycle - 1, long: cycle + 1 }); a.ok(v >= 0 && v < .33) }
 });
+test('changed period dates are checked', () => {
+  const p = [{ id: 'a', s: '2026-01-01', e: '2026-01-05' }, { id: 'b', s: '2026-01-29', e: '2026-02-02' }], e = (s, x, id = 'b') => C.periodError(p, id, s, x, 5, '2026-02-10');
+  a.equal(e('2026-01-28', '2026-02-03'), ''); a.equal(e('2026-01-29', ''), ''); a.equal(e('2026-01-06', '2026-01-08'), '');
+  a.match(e('', ''), /started/); a.match(e('2026-02-11', ''), /future/); a.match(e('2026-02-01', '2026-02-11'), /future/); a.match(e('2026-02-01', '2026-01-31'), /before/);
+  a.match(e('2026-01-05', '2026-01-08'), /overlap/); a.match(e('2025-12-20', '2026-02-01'), /overlap/); a.match(e('2025-12-30', ''), /overlap/);
+});
 test('calendar file has reminders, escapes text and holds no private data', () => {
   const x = { ...C.demo('2026-12-25'), dates: [{ id: 'z', name: 'Dinner; her, me ' + '♥'.repeat(40), date: '2020-12-30', yearly: true }] }, { text, count } = C.calendar(x, '2026-12-25');
   a.ok(count > 5); a.ok(text.includes('SUMMARY:6 months together')); a.ok(text.includes('DTSTART;VALUE=DATE:20261230')); a.ok(text.includes('RRULE:FREQ=YEARLY'));
