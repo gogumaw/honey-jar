@@ -1,5 +1,6 @@
 import * as C from './core.js';
 import * as G from './visuals.js';
+import * as B from './body.js';
 const STORE = 'little-things', $ = s => document.querySelector(s), app = $('#app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const uid = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), x => x.toString(16).padStart(2, '0')).join('');
@@ -9,7 +10,7 @@ const FOOD = ['Loves', 'Okay', 'Avoid', 'Allergy'], THING = ['Loves', 'Dislikes'
 // Each kind of wish moves through three steps, saved as '0', '1' and '2'.
 const WISH = { Gift: { many: 'Gifts', icon: 'gift', steps: ['Idea', 'Bought', 'Given'] }, Place: { many: 'Places', icon: 'place', steps: ['Wants to go', 'Planned', 'Been'] }, 'To do': { many: 'To do', icon: 'todo', steps: ['Wants to do', 'Planned', 'Done'] } };
 
-let d = null, key = null, salt = null, isDemo = false, tab = 'today', month = null, q = '', kind = 'All', hiddenAt = 0, sel = 0, queue = Promise.resolve();
+let d = null, key = null, salt = null, isDemo = false, tab = 'today', month = null, q = '', kind = 'All', hiddenAt = 0, chartKey = 'weight', chartAt = -1, sel = 0, queue = Promise.resolve();
 const today = () => C.localToday();
 const stored = () => { try { return localStorage.getItem(STORE) } catch { return null } };
 
@@ -73,20 +74,24 @@ function unlockView() {
 }
 
 /* ---- bottom sheet form ---- */
-function sheet(title, fields, val, onSave, onDelete, extra = '') {
-  const s = $('#sheet');
+function sheet(title, fields, val, onSave, onDelete, extra = '', check) {
+  const s = $('#sheet'); let agreed;
   s.innerHTML = `<form><h2>${esc(title)}</h2>${extra}${fields.map(([k, label, type, opt]) => {
     const v = val[k] ?? '';
     if (type === 'select') return `<label for="s-${k}">${label}</label><select id="s-${k}">${opt.map(o => Array.isArray(o) ? o : [o, o]).map(([o, t]) => `<option value="${esc(o)}"${o === v ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
+    if (type === 'head') return `<h3>${label}</h3>`;
+    if (type === 'num') return `<label for="s-${k}">${label}</label><input id="s-${k}" inputmode="decimal" value="${esc(v)}" maxlength="7" autocomplete="off">`;
     if (type === 'check') return `<label class="check"><input id="s-${k}" type="checkbox"${v ? ' checked' : ''}> ${label}</label>`;
     if (type === 'area') return `<label for="s-${k}">${label}</label><textarea id="s-${k}" rows="3" maxlength="500">${esc(v)}</textarea>`;
     return `<label for="s-${k}">${label}</label><input id="s-${k}" type="${type}" value="${esc(v)}" maxlength="80" autocomplete="off"${opt ? ' required' : ''}>`;
-  }).join('')}<div class="acts">${fields.length ? '<button class="main">Save</button>' : ''}<button type="button" data-x>Close</button>${onDelete ? '<button type="button" class="bad" data-del>Delete</button>' : ''}</div></form>`;
+  }).join('')}${check ? '<p class="err" role="alert"></p>' : ''}<div class="acts">${fields.length ? '<button class="main">Save</button>' : ''}<button type="button" data-x>Close</button>${onDelete ? '<button type="button" class="bad" data-del>Delete</button>' : ''}</div></form>`;
   s.querySelector('[data-x]').onclick = () => s.close();
   if (onDelete) s.querySelector('[data-del]').onclick = () => { s.close(); onDelete() };
   s.querySelector('form').onsubmit = e => {
     e.preventDefault(); const out = {};
-    for (const [k, , type] of fields) { const x = s.querySelector('#s-' + k); out[k] = type === 'check' ? x.checked : x.value.trim() }
+    for (const [k, , type] of fields) { if (type === 'head') continue; const x = s.querySelector('#s-' + k), v = x.value.trim(); out[k] = type === 'check' ? x.checked : type === 'num' && v ? Number(v.replace(',', '.')) : v }
+    const said = check?.(out), now = JSON.stringify(out), save = s.querySelector('.main'); // { bad } can't be saved, { odd } can after a second tap
+    if (said && (said.bad || agreed !== now)) { agreed = said.bad ? null : now; s.querySelector('.err').textContent = said.bad || said.odd; save.textContent = said.bad ? 'Save' : 'Save anyway'; return }
     s.close(); onSave(out);
   };
   s.showModal(); s.scrollTop = 0; return s;
@@ -115,6 +120,68 @@ const edit = {
   },
   date: id => editItem('dates', id, 'date', [['name', 'What is it?', 'text', 1], ['date', 'Date', 'date', 1], ['yearly', 'Repeats every year', 'check']], { name: '', date: today(), yearly: true })
 };
+
+/* ---- body measurements ---- */
+const num = (v, n = 1) => String(+(+v).toFixed(n));
+function profileSheet() {
+  sheet('Her details', [['height', 'Height (cm)', 'num'], ['born', 'Date of birth', 'date', 1], ['expecting', 'Pregnant or breastfeeding', 'check']], d.body, v => change('Saved', () => { d.body = v }), null,
+    '<p class="small">Used for BMI, healthy weight and metabolic rate. The sums are for women.</p>',
+    v => !(v.height >= 100 && v.height <= 230) ? { bad: 'Height should be between 100 and 230 cm.' } : !v.born || v.born > today() || B.age(v.born, today()) > 110 ? { bad: 'Check the date of birth.' } : null);
+}
+function weighSheet(id) {
+  const it = d.weighs.find(x => x.id === id), label = k => { const [, name, unit] = B.FIELDS.find(f => f[0] === k); return name + (unit ? ` (${unit})` : '') };
+  const f = k => [k, label(k), 'num'];
+  sheet(it ? 'Edit measurements' : 'Add measurements', [['date', 'Date', 'date', 1], f('weight'), ['h1', 'From a smart scale (optional)', 'head'], ...['fat', 'visceral', 'muscle', 'bone', 'water', 'bmr', 'metAge', 'physique'].map(f), ['h2', 'Tape measure (optional)', 'head'], ...['waist', 'hip', 'neck'].map(f), ['note', 'Note', 'area']],
+    it || { date: today() }, v => change(it ? 'Saved' : 'Added', () => { chartAt = -1; it ? Object.assign(d.weighs.find(x => x.id === id), v) : d.weighs.push({ ...v, id: uid() }) }),
+    it && (() => change('Deleted', () => { chartAt = -1; d.weighs = d.weighs.filter(x => x.id !== id) })), '',
+    v => {
+      if (!v.date || v.date > today()) return { bad: 'Check the date.' };
+      if (v.weight === '') return { bad: 'Add her weight.' };
+      for (const [k, name, unit, lo, hi] of B.FIELDS) if (v[k] !== '' && !(v[k] >= lo && v[k] <= hi)) return { bad: `${name} should be a number from ${lo} to ${hi}${unit ? ' ' + unit : ''}.` };
+      if ((v.muscle || 0) + (v.bone || 0) > v.weight) return { bad: 'Muscle and bone add up to more than her weight.' };
+      if (d.weighs.some(x => x.date === v.date && x.id !== id)) return { bad: 'There is already an entry for this date. Edit that one instead.' };
+      const was = B.bigJump(d.weighs, { ...v, id }); return was && { odd: `That is a big change from ${num(was.weight)} kg on ${fmt(was.date)}. Is it right?` };
+    });
+}
+function bmiBar(b) { // where her BMI sits; the healthy part is marked and labelled, not just coloured
+  const x = v => 10 + (Math.min(35, Math.max(15, v)) - 15) / 20 * 300, [lo, hi] = B.BMI;
+  return `<svg class="bmi" viewBox="0 0 320 62" role="img" aria-label="BMI ${num(b)}. The healthy range is 18.5 to 22.9"><rect class="t" x="10" y="26" width="300" height="10" rx="5"/><rect class="ok" x="${x(lo)}" y="26" width="${x(hi) - x(lo)}" height="10"/>
+  <text x="${(x(lo) + x(hi)) / 2}" y="56">Healthy 18.5 to 22.9</text><circle cx="${x(b)}" cy="31" r="9"/><text class="v" x="${Math.min(290, Math.max(30, x(b)))}" y="15">${num(b)}</text></svg>`;
+}
+function trend() { // one measurement at a time; tap a point to read it
+  const list = B.byDate(d.weighs), keys = B.FIELDS.filter(([k]) => list.filter(m => m[k]).length > 1);
+  if (!keys.length) return '';
+  if (!keys.some(([k]) => k === chartKey)) { chartKey = keys[0][0]; chartAt = -1 }
+  const [, name, unit] = keys.find(([k]) => k === chartKey), pts = list.filter(m => m[chartKey]).slice(-12), vals = pts.map(m => m[chartKey]), mid = (Math.max(...vals) + Math.min(...vals)) / 2;
+  const half = Math.max((Math.max(...vals) - Math.min(...vals)) / 2, mid * .03, .5) * 1.25, t0 = C.dayNum(pts[0].date), span = C.dayNum(pts.at(-1).date) - t0; // at least a few percent tall, so tiny changes stay small
+  const X = m => 42 + (C.dayNum(m.date) - t0) / span * 262, Y = v => 80 - (v - mid) / half * 62, at = chartAt < 0 || chartAt >= pts.length ? pts.length - 1 : chartAt, p = pts[at], say = m => `${num(m[chartKey])}${unit === '%' ? '%' : unit ? ' ' + unit : ''}`;
+  return `<section><h2>Over time</h2><div class="chips">${keys.map(([k, n]) => `<button data-chart="${k}" aria-pressed="${k === chartKey}">${n}</button>`).join('')}</div>
+  <div class="plot"><p aria-live="polite"><b>${say(p)}</b> on ${fmt(p.date, { day: 'numeric', month: 'short', year: 'numeric' })}</p><svg viewBox="0 0 320 180" role="group" aria-label="${name} over time">
+  ${[mid + half * .8, mid, mid - half * .8].map(v => `<path class="g" d="M42 ${Y(v)}H304"/><text class="y" x="36" y="${Y(v) + 4}">${num(v)}</text>`).join('')}
+  <path class="ln" d="M${pts.map(m => `${X(m).toFixed(1)} ${Y(m[chartKey]).toFixed(1)}`).join('L')}"/>
+  ${pts.map((m, i) => `<g class="pt${i === at ? ' on' : ''}" data-pt="${i}" tabindex="0" role="button" aria-label="${fmt(m.date)}: ${say(m)}"><circle class="hit" cx="${X(m)}" cy="${Y(m[chartKey])}" r="16"/><circle cx="${X(m)}" cy="${Y(m[chartKey])}" r="${i === at ? 7 : 4.5}"/></g>`).join('')}
+  <text x="42" y="172">${fmt(pts[0].date)}</text><text class="end" x="304" y="172">${fmt(pts.at(-1).date)}</text></svg></div></section>`;
+}
+function bodyView() {
+  if (!d.bodyOn) return `${seg()}<section class="gate"><h2>Ask her first</h2><p>Weight and body measurements are personal, and can be a sensitive subject. Turn this on only if she wants it. She chooses what is recorded, and can ask you to show, change or delete it at any time.</p><div class="acts"><button class="main" id="bodyon">She wants this, turn it on</button></div></section>`;
+  const p = d.body, list = B.byDate(d.weighs), m = list.at(-1), was = list.at(-2);
+  if (!p.height || !p.born) return `${seg()}<section class="gate"><h2>Start with her height</h2><p>Height and date of birth are needed for BMI and metabolic rate.</p><div class="acts"><button class="main" data-profile>Add her details</button></div></section>`;
+  const tools = `<div class="acts mid"><button class="main" data-weigh="">Add measurements</button><button data-profile>Her details</button></div>`;
+  if (!m) return `${seg()}<section class="hero"><strong class="count">No entries yet</strong><p>Add her weight, and anything else her scale shows.</p>${tools}</section>`;
+  const rate = B.canRate(p, m.date), y = B.age(p.born, m.date), b = B.bmi(m.weight, p.height), [lo, hi] = B.healthyKg(p.height), gone = was ? m.weight - was.weight : 0;
+  const stat = (name, value, note = '') => `<li><b>${name}</b><strong>${value}</strong>${note ? `<span>${note}</span>` : ''}</li>`;
+  const ranged = (k, name, unit = '') => { if (!m[k]) return ''; const r = rate && B.usual(k, m, p); return stat(name, num(m[k]) + unit, r ? `${B.place(m[k], r)} (${r[0]} to ${r[1]}${unit})` : '') };
+  const tape = !m.fat && m.waist && m.hip && m.neck ? B.tapeFat(p.height, m.waist, m.hip, m.neck) : NaN;
+  const stats = [stat('Height', `${num(p.height)} cm`), rate ? stat('Healthy weight', `${lo} to ${hi} kg`, 'For her height, using the range for Asian adults') : '',
+    ranged('fat', 'Body fat', '%'), tape > 5 && tape < 70 ? stat('Body fat, from tape', `About ${Math.round(tape)}%`, 'Very rough. It can be 8 points off or more') : '', ranged('visceral', 'Visceral fat rating'),
+    m.muscle ? stat('Muscle mass', `${num(m.muscle)} kg`, `${Math.round(m.muscle / m.weight * 100)}% of her weight`) : '', m.bone ? stat('Bone mass', `${num(m.bone, 2)} kg`, rate ? `Average for her weight is ${B.boneAverage(m.weight)} kg. Not a test of bone strength` : '') : '', ranged('water', 'Body water', '%'),
+    m.bmr ? stat('Metabolic rate', `${num(m.bmr, 0)} kcal a day`, 'From her scale, at complete rest') : rate ? stat('Metabolic rate', `About ${B.restKcal(m.weight, p.height, y)} kcal a day`, 'Estimated, at complete rest. She needs more than this to live and move') : '',
+    m.metAge ? stat('Metabolic age', num(m.metAge, 0), `She is ${y}. Each scale brand works this out differently`) : '', m.physique ? stat('Physique rating', `${num(m.physique, 0)} of 9`, `Tanita calls this "${B.RATING[Math.round(m.physique)].toLowerCase()}". It describes fat and muscle, not looks`) : ''].join('');
+  return `${seg()}<section class="hero"><strong class="count">${num(m.weight)} kg</strong><p>${fmt(m.date, { day: 'numeric', month: 'long' })}${was ? `. ${Math.abs(gone) < .05 ? 'Same as' : `${num(Math.abs(gone))} kg ${gone > 0 ? 'more' : 'less'} than`} ${fmt(was.date)}` : ''}</p>${rate ? `<h3>BMI</h3>${bmiBar(b)}` : `<p>${p.expecting ? 'BMI and healthy ranges are hidden, because they don\'t apply during pregnancy or breastfeeding. Follow her doctor\'s or midwife\'s advice.' : 'BMI and healthy ranges are hidden, because these are only for adults.'}</p>`}${tools}</section>
+  <section><h2>Latest results</h2><ul class="stats">${stats}</ul><p class="small">Home scales estimate everything except weight. Water, food and her cycle can shift the numbers, so look at the trend over weeks. Measure at the same time of day.</p></section>
+  ${trend()}${rate ? `<section><h2>What could help</h2>${B.ideas(list, p).map(([t, x]) => `<div class="odd"><h3>${t}</h3><p>${x}</p></div>`).join('')}<p class="small">General ideas, not medical advice. Offer to join in, and let her decide. If weight or food starts to cause worry, stop logging and talk to a doctor.</p></section>` : ''}
+  <section><h2>All entries</h2><ul>${[...list].reverse().map(x => `<li><button class="row" data-weigh="${esc(x.id)}"><b>${num(x.weight)} kg</b><span>${[fmt(x.date, { day: 'numeric', month: 'short', year: 'numeric' }), x.fat && `Fat ${num(x.fat)}%`, x.muscle && `Muscle ${num(x.muscle)} kg`, x.note && esc(x.note)].filter(Boolean).join(' · ')}</span></button><button class="had" data-weigh="${esc(x.id)}" aria-label="Edit ${fmt(x.date)}">Edit</button></li>`).join('')}</ul></section>`;
+}
 
 /* ---- views ---- */
 const upcoming = () => d.dates.map(x => ({ ...x, next: C.nextDate(x, today()) })).sort((a, b) => a.next < b.next ? -1 : 1);
@@ -187,8 +254,8 @@ function hormoneSheet() {
   sheet('Four hormones, one cycle', [], {}, () => {}, null, `<p>These messengers rise and fall together each month. The waves show the usual pattern across her cycle length.</p>${G.HORMONES.map(([id, name, text]) => `<section class="horm h-${id}"><svg viewBox="0 0 320 90" role="img" aria-label="${name} across a typical cycle"><path class="f" d="${G.curve(id, s, 1, s.cycle, 320, 90)}L320 90L0 90z"/><path class="l" d="${G.curve(id, s, 1, s.cycle, 320, 90)}"/></svg><h3>${name}</h3><p>${text}</p></section>`).join('')}<p class="small">For learning only. Honey Jar can't measure hormones or give medical advice.</p>`);
 }
 function addSheet() {
-  const el = sheet('Add something sweet', [], {}, () => {}, null, `<div class="adds">${[['food', 'Food', 'sweet'], ['thing', 'Detail', 'own'], ['wish', 'Wish', 'gift'], ['date', 'Date', 'happy'], ...(d.cycleOn ? [['day', 'How she feels', 'calm']] : [])].map(([k, t, i]) => `<button type="button" data-new="${k}">${G.icon(i)}${t}</button>`).join('')}</div>`);
-  el.querySelectorAll('[data-new]').forEach(b => b.onclick = () => { el.close(); b.dataset.new === 'day' ? daySheet(today()) : edit[b.dataset.new]() });
+  const el = sheet('Add something sweet', [], {}, () => {}, null, `<div class="adds">${[['food', 'Food', 'sweet'], ['thing', 'Detail', 'own'], ['wish', 'Wish', 'gift'], ['date', 'Date', 'happy'], ...(d.cycleOn ? [['day', 'How she feels', 'calm']] : []), ...(d.bodyOn ? [['body', 'Body', 'energised']] : [])].map(([k, t, i]) => `<button type="button" data-new="${k}">${G.icon(i)}${t}</button>`).join('')}</div>`);
+  el.querySelectorAll('[data-new]').forEach(b => b.onclick = () => { el.close(); b.dataset.new === 'day' ? daySheet(today()) : b.dataset.new === 'body' ? (enter('body'), d.body.height && d.body.born ? weighSheet() : profileSheet()) : edit[b.dataset.new]() });
 }
 function guess(s) {
   if (!s.last) return 'Log the first period to see estimates.';
@@ -254,6 +321,7 @@ const V = {
     x => { const had = x.had.includes(today()); return ['Avoid', 'Allergy'].includes(x.kind) ? '' : `<button class="had" data-had="${esc(x.id)}" aria-pressed="${had}">${had ? 'Had today' : 'Ate today'}</button>` },
     x => [x.note, x.had.length ? `Last had ${fmt(x.had.at(-1))}` : ''].filter(Boolean).join(' · ')) },
   loves() { return listView('things', THING, x => x.text, 'thing', 'Add something she mentioned, so you remember it later.', () => '', x => x.note) },
+  body: bodyView,
   wish() {
     const r = d.wishes.filter(w => (kind === 'All' || w.type === kind) && [w.text, w.detail, w.note].join(' ').toLowerCase().includes(q.toLowerCase())), open = r.filter(w => w.step !== '2'), done = r.filter(w => w.step === '2');
     return `${seg()}<section><div class="head">${search()}<button class="main" data-add="wish">Add</button></div>
@@ -267,7 +335,7 @@ const V = {
     <section><div class="head"><h2>Dates</h2><button class="main" data-add="date">Add</button></div><ul>${next.map(li).join('')}</ul>${next.length ? '' : empty('Add her birthday or a trip.')}</section>${past.length ? `<section><h2>Past</h2><ul>${past.map(li).join('')}</ul></section>` : ''}`;
   }
 };
-const seg = () => `<div class="seg">${[['food', 'Food'], ['loves', 'Details'], ['wish', 'Wishlist']].map(([k, t]) => `<button data-tab="${k}" aria-pressed="${tab === k}">${t}</button>`).join('')}</div>`;
+const seg = () => `<div class="seg">${[['food', 'Food'], ['loves', 'Details'], ['wish', 'Wishlist'], ['body', 'Body']].map(([k, t]) => `<button data-tab="${k}" aria-pressed="${tab === k}">${t}</button>`).join('')}</div>`;
 const search = () => `<input id="q" type="search" placeholder="Search" aria-label="Search" value="${esc(q)}">`;
 function listView(list, kinds, name, type, none, side, note) {
   return `${seg()}<section><div class="head">${search()}<button class="main" data-add="${type}">Add</button></div>
@@ -280,7 +348,7 @@ function listView(list, kinds, name, type, none, side, note) {
 function render() {
   if (!d) return;
   $('#title').textContent = d.name; $('#sub').textContent = isDemo ? 'Made-up data, nothing is saved' : fmt(today(), { weekday: 'long', day: 'numeric', month: 'long' });
-  document.querySelectorAll('nav [data-tab]').forEach(b => (b.dataset.tab === tab || b.dataset.tab === 'food' && ['loves', 'wish'].includes(tab)) ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
+  document.querySelectorAll('nav [data-tab]').forEach(b => (b.dataset.tab === tab || b.dataset.tab === 'food' && ['loves', 'wish', 'body'].includes(tab)) ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
   app.innerHTML = V[tab]();
   if (tab === 'cycle') startStrip();
 }
@@ -344,10 +412,11 @@ function daySheet(day) {
 
 /* ---- settings and backup ---- */
 function settings() {
-  const el = sheet('Settings', [['name', 'Her name or nickname', 'text', 1], ['cycleOn', 'Cycle tracking (she knows and agrees)', 'check'], ['fertileOn', 'Show fertile days and chance of pregnancy (she agrees)', 'check']], d,
+  const el = sheet('Settings', [['name', 'Her name or nickname', 'text', 1], ['cycleOn', 'Cycle tracking (she knows and agrees)', 'check'], ['fertileOn', 'Show fertile days and chance of pregnancy (she agrees)', 'check'], ['bodyOn', 'Body measurements (she wants this)', 'check']], d,
     v => change('Saved', () => Object.assign(d, v)), null,
-    `<div class="acts"><button type="button" data-s="lock">${document.documentElement.dataset.demo ? 'Reset the demo' : isDemo ? 'Leave the demo' : 'Lock now'}</button>${isDemo ? '' : '<button type="button" data-s="backup">Save a backup</button><button type="button" data-s="restore">Restore a backup</button><button type="button" data-s="pass">Change passcode</button><button type="button" class="bad" data-s="cyc">Delete cycle data</button><button type="button" class="bad" data-s="wipe">Erase everything</button>'}</div>`);
+    `<div class="acts"><button type="button" data-s="lock">${document.documentElement.dataset.demo ? 'Reset the demo' : isDemo ? 'Leave the demo' : 'Lock now'}</button>${isDemo ? '' : '<button type="button" data-s="backup">Save a backup</button><button type="button" data-s="restore">Restore a backup</button><button type="button" data-s="pass">Change passcode</button><button type="button" class="bad" data-s="cyc">Delete cycle data</button><button type="button" class="bad" data-s="bod">Delete body data</button><button type="button" class="bad" data-s="wipe">Erase everything</button>'}</div>`);
   const go = { lock: () => queue.then(lock), backup, restore: pickBackup, pass: changePass,
+    bod: () => change('Body data deleted', () => { const x = C.blank(''); d.body = x.body; d.weighs = []; d.bodyOn = false }),
     cyc: () => change('Cycle data deleted', () => { d.periods = []; d.notes = {}; d.logs = {}; d.customs = []; d.cycleOn = d.fertileOn = false }),
     wipe: () => confirmSheet('Erase everything?', 'This deletes all data on this phone and can\'t be undone. Saved backup files are not affected.', 'Erase', async () => { await queue; localStorage.removeItem(STORE); lock() }) };
   el.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { el.close(); go[b.dataset.s]() });
@@ -393,7 +462,11 @@ function changePass() {
 $('#gear').onclick = settings;
 $('#plus').onclick = addSheet;
 $('nav').onclick = e => { const b = e.target.closest('[data-tab]'); if (b) { q = ''; kind = 'All'; enter(b.dataset.tab) } };
+const readPoint = e => { const g = e.target.closest?.('[data-pt]'); if (!g || !d || g.classList.contains('on')) return; chartAt = +g.dataset.pt; render(); app.querySelector(`[data-pt="${chartAt}"]`).focus({ preventScroll: true }) };
+app.onpointerover = e => { if (e.pointerType === 'mouse') readPoint(e) };
+app.onfocusin = readPoint;
 app.onclick = e => {
+  readPoint(e);
   const b = e.target.closest('button'); if (!b || !d) return; const x = b.dataset;
   if (x.tab) { q = ''; kind = 'All'; enter(x.tab) }
   else if (x.pick) goTo(+x.pick, true);
@@ -404,6 +477,9 @@ app.onclick = e => {
   else if (x.step) { const w = d.wishes.find(w => w.id === x.step), to = String(+w.step + 1); change(`Moved to ${WISH[w.type].steps[to].toLowerCase()}`, () => { d.wishes.find(w => w.id === x.step).step = to }) }
   else if (x.edit) edit[x.edit](x.id);
   else if (x.add) edit[x.add]();
+  else if ('profile' in x) profileSheet();
+  else if ('weigh' in x) weighSheet(x.weigh);
+  else if (x.chart) { chartKey = x.chart; chartAt = -1; render() }
   else if (x.period) periodSheet(x.period);
   else if (x.day) daySheet(x.day);
   else if ('fer' in x) confirmSheet('Show chance of pregnancy?', 'This marks the days when pregnancy is more likely and shows an estimated percentage for each day. Check that she is comfortable with it being here. It is only an estimate and can\'t be used to prevent pregnancy.', 'She agrees, show them', () => change('Chance of pregnancy is on', () => { d.fertileOn = true }));
@@ -412,6 +488,7 @@ app.onclick = e => {
   else if (x.had) change('Saved', () => { const f = d.foods.find(f => f.id === x.had), t = today(); f.had = f.had.includes(t) ? f.had.filter(h => h !== t) : [...f.had, t] });
   else if (b.id === 'allm') allMilestones();
   else if (b.id === 'remind') reminders();
+  else if (b.id === 'bodyon') change('Body measurements are on', () => { d.bodyOn = true });
   else if (b.id === 'cycon') change('Cycle tracking is on', () => { d.cycleOn = true });
 };
 app.oninput = e => { if (e.target.id !== 'q') return; q = e.target.value; const p = e.target.selectionStart; render(); const i = $('#q'); i.focus(); i.setSelectionRange(p, p) };

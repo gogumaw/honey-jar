@@ -58,7 +58,11 @@ dialog{margin:auto auto 0;width:min(560px,100%);max-width:none;max-height:92dvh;
 #toast{position:fixed;inset:auto 16px calc(116px + env(safe-area-inset-bottom));max-width:440px;margin:auto;background:var(--ink);color:var(--dark);font-weight:700;border-radius:99px;padding:6px 6px 6px 20px;display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:56px}#toast button{background:#ff8fa8;border:0}
 .wish>.ic{width:36px;flex:none}
 .occ{display:flex;align-items:center;gap:14px;width:100%;margin-top:26px;border-radius:22px;padding:14px 18px;text-align:start;font-weight:400}.occ .ic{flex:none}.occ b{display:block;font-size:17px;overflow-wrap:anywhere}
-.adds button:nth-child(5){grid-column:1/-1}.seg button{padding:9px 6px}
+.adds button:last-child:nth-child(odd){grid-column:1/-1}.seg button{padding:9px 6px}
 .feel{text-align:start;margin:18px 0 0;background:var(--card);border-radius:24px;padding:16px 20px;display:grid;grid-template-columns:auto 1fr;gap:10px 16px}.feel dt{font-weight:800;color:var(--honey)}.feel dd{margin:0}
 .chance{background:var(--lift);border-radius:24px;padding:18px 20px;margin-top:12px}.chance h3{margin:0}.chance strong{display:block;font-size:36px;color:var(--ovulation);margin:6px 0 0}#about .chance p{font-size:16px;margin-top:6px}#about .chance .small{font-size:14px}
 .odd{background:var(--card);border-radius:24px;padding:18px 20px;margin-top:18px}.odd h3{margin:0 0 6px;color:var(--honey)}
+.seg button{font-size:15px}@media(max-width:359px){.seg{gap:5px}.seg button{font-size:13px;padding:9px 2px}}
+.bmi{width:100%;display:block;margin-top:4px}.bmi text{fill:var(--dim);font-size:13px;text-anchor:middle}.bmi .v{fill:var(--ink);font-size:16px;font-weight:800}.bmi .t{fill:var(--lift)}.bmi .ok{fill:var(--honey)}.bmi circle{fill:var(--ink);stroke:var(--dark);stroke-width:3}
+.stats li{display:grid;grid-template-columns:1fr auto;gap:2px 14px;padding:12px 0;align-items:baseline}.stats strong{font-size:20px;text-align:end}.stats span{grid-column:1/-1;font-size:15px;color:var(--dim)}
+.plot{background:var(--card);border-radius:24px;padding:16px 12px 8px;margin-top:14px}.plot p{padding:0 8px}.plot p b{font-size:20px}.plot svg{display:block;width:100%;overflow:visible}.plot text{fill:var(--dim);font-size:12px}.plot .y,.plot .end{text-anchor:end}.g{stroke:#ffd3dc26}.ln{fill:none;stroke:#ee5f8a;stroke-width:2.500;stroke-linejoin:round}.pt{cursor:pointer}.pt circle{fill:#ee5f8a;stroke:var(--card);stroke-width:2}.pt .hit{fill:#0000;stroke:none}.pt.on circle:last-child{fill:var(--ink)}

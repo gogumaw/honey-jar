@@ -191,7 +191,7 @@ export async function open(text, key) { // throws when the passcode is wrong
   return JSON.parse(new TextDecoder().decode(pt));
 }
 
-export const blank = name => ({ v: 1, name, since: '', cycleOn: false, fertileOn: false, periods: [], notes: {}, logs: {}, customs: [], foods: [], things: [], wishes: [], dates: [] });
+export const blank = name => ({ v: 1, name, since: '', cycleOn: false, fertileOn: false, periods: [], notes: {}, logs: {}, customs: [], foods: [], things: [], wishes: [], dates: [], bodyOn: false, body: { height: '', born: '', expecting: false }, weighs: [] });
 // Fill in anything an older version did not save, and move old gift ideas into the wishlist.
 export function upgrade(d) {
   const out = { ...blank(d.name), ...d }, old = out.things.filter(x => x.kind === 'Gift ideas');
@@ -217,7 +217,8 @@ export function demo(today) {
     notes: { [ago(10)]: 'Cramps. Hot water bottle and ginger tea helped.' },
     logs: { [ago(67)]: { cramps: 2, sweet: 1, tired: 2 }, [ago(57)]: { energised: 2, happy: 2 }, [ago(38)]: { cramps: 3, chocolate: 1, headache: 1 },
       [ago(28)]: { happy: 2, salty: 1 }, [ago(16)]: { irritable: 1, chocolate: 1, sore: 2 }, [ago(10)]: { cramps: 3, tired: 2, chocolate: 1 }, [ago(9)]: { cramps: 2, sad: 1 }, [today]: { calm: 1 } },
-    customs: [],
+    customs: [], bodyOn: true, body: { height: 162, born: `${y - 25}${addDays(today, 23).slice(4)}`, expecting: false },
+    weighs: [[84, 57.4, 29.8, 38, 47.6], [63, 57, 29.5, 38, 47.9], [42, 56.7, 29, 38.2, 48.3], [21, 56.9, 29.1, 38.2, 48.2], [2, 56.3, 28.6, 38.2, 48.6]].map(([n, weight, fat, muscle, water], i) => ({ id: 'b' + i, date: ago(n), weight, fat, muscle, water, visceral: 3, bone: 2.1, bmr: 1240, metAge: 24, physique: 5, note: '' })),
     foods: [
       { id: 'f1', name: 'Laksa', kind: 'Loves', note: 'Extra tofu, less spicy', had: [ago(3)] },
       { id: 'f2', name: 'Mango sticky rice', kind: 'Loves', note: '', had: [ago(12)] },
