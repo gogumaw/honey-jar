@@ -1,5 +1,6 @@
 #!/bin/bash
 # Needs: aapt apksigner zipalign dalvik-exchange libandroid-23-java and a JDK (all in Ubuntu).
+# Keep the package name and internal ids as they are: changing them cuts existing installs off from their saved data.
 # Usage: KEYSTORE=path KEYPASS=password android/build.sh out.apk
 set -euo pipefail
 cd "$(dirname "$0")"; OUT=$(realpath -m "$1"); JAR=/usr/lib/android-sdk/platforms/android-23/android.jar; B=$(mktemp -d); trap 'rm -rf "$B"' EXIT

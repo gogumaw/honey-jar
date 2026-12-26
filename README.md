@@ -1,22 +1,90 @@
-# Honey Jar
+# 🍯 Honey Jar
 
-A private, offline app for remembering what matters to your partner: foods, likes, gift ideas, dates and, with their agreement, cycle tracking.
+A private Android and web app for remembering the little things about your partner: favourite foods, gift ideas, important dates and, with their agreement, their cycle.
 
-The app was first called Little Things. The internal ids (`little-things`, `app.littlethings`) keep that name on purpose: changing them would cut existing installs off from their saved data and backups.
+Everything is encrypted and stays on your phone. There is no account, no server and no tracking.
 
-- No account, server or analytics. Data is stored only in this browser, encrypted with AES-GCM using a key protected by your passcode (PBKDF2, 600,000 rounds).
-- A recovery code, set up beforehand, lets you choose a new passcode if you forget it. Without the passcode or the code, the data cannot be recovered.
-- Save a backup from Settings now and then. Backups are encrypted too, and open with the passcode or recovery code you had when you made them.
-- Plain JavaScript with no dependencies. `npm test` runs the logic and encryption tests, `npm start` serves it at http://localhost:8080.
+<p>
+  <img src="docs/today.png" width="240" alt="Today screen with days together and upcoming dates">
+  <img src="docs/cycle.png" width="240" alt="Cycle screen with the current phase">
+  <img src="docs/wishlist.png" width="240" alt="Wishlist screen with gifts, places and things to do">
+</p>
 
-To install, host this folder on any https static host and open it on the phone. iPhone: Safari, Share, Add to Home Screen. Android: Chrome, menu, Install app. The host only serves the code; saved data never leaves the phone.
+*Screenshots use made-up demo data.*
 
-Set the day you got together to see days together and milestones. Reminders come from the phone's calendar: Dates, Add reminders to my calendar, saves an .ics file.
+## Features
 
-Likely fertile days are an optional calendar-method estimate, off by default.
+- **Food and favourites:** foods they love, avoid or are allergic to, plus likes, dislikes and sizes
+- **Wishlist:** gifts, places to go and things to do together
+- **Dates:** days together, milestones and anniversaries, with reminders you can add to your phone's calendar
+- **Cycle tracking (optional):** period history, estimated phases, common feelings in each phase and an estimated chance of pregnancy
+- **Body measurements (optional):** weight, BMI, body fat and more, with trends and suggestions
+- **Backups:** save an encrypted file and restore it on another phone
+- **Works offline**
 
-Cycle dates are estimates and must not be used for contraception or medical decisions.
+## Privacy and security
 
-## Android app
+- Data is encrypted with AES-256-GCM, using a key protected by your passcode (PBKDF2, 600,000 rounds).
+- The Android app asks for no permissions, not even internet access.
+- The app locks when you return after more than a minute away.
+- A recovery code lets you choose a new passcode if you forget it. Without the passcode or the code, the data can't be recovered.
+- Calendar reminder files are not encrypted, because your calendar app has to read them.
 
-`android/` wraps the same files in a small native app with no permissions, not even internet access. `android/build.sh` builds it with Ubuntu's packaged tools. Updates must be signed with the same key, or Android refuses to install them over the old version. Keep the key private and out of the repository.
+## Built with
+
+- JavaScript, HTML and CSS, with no frameworks or runtime dependencies
+- Web Crypto API for encryption
+- Service worker for offline use in the browser
+- A small Java WebView app for Android
+- Node.js test runner
+
+## Getting started
+
+You need [Node.js](https://nodejs.org) and Python 3.
+
+```bash
+git clone https://github.com/gogumaw/honey-jar.git
+cd honey-jar
+npm start
+```
+
+Open http://localhost:8080 and choose **Try it with made-up data** to look around.
+
+Run the tests:
+
+```bash
+npm test
+```
+
+## Build the Android app
+
+On Ubuntu, install the build tools:
+
+```bash
+sudo apt install aapt apksigner zipalign dalvik-exchange libandroid-23-java default-jdk
+```
+
+Then build with your own signing key:
+
+```bash
+KEYSTORE=path/to/key.jks KEYPASS=your-password android/build.sh honey-jar.apk
+```
+
+The app needs Android 8.0 or later. Sign every update with the same key, or Android won't install it over the old version. Never commit the key or its password.
+
+## Project structure
+
+| Path | Purpose |
+|---|---|
+| `app.js` | Screens and forms |
+| `core.js` | Dates, cycle estimates, encryption and calendar export |
+| `body.js` | Body measurement calculations and suggestions |
+| `clean.js` | Checks saved data and backups before they are used |
+| `visuals.js` | Icons and illustrations |
+| `sw.js` | Offline support in the browser |
+| `android/` | Android app and build script |
+| `test/` | Automated tests |
+
+## Disclaimer
+
+Cycle, pregnancy and body results are estimates, not medical advice. Don't use them for contraception or medical decisions. Only track someone's cycle or body measurements with their agreement.
