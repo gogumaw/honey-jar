@@ -2,6 +2,7 @@
 // Anything unexpected is dropped or replaced with a safe value. Good data comes through unchanged.
 import { upgrade, dayNum, isoOf } from './core.js';
 import { FIELDS } from './body.js';
+export const PEOPLE = ['Family', 'Friends', 'Pets', 'Work', 'Other'], ORDER = ['Drink', 'Food', 'Dessert', 'Other'], WHEN = ['Sad', 'Stressed', 'Upset', 'Tired', 'Unwell', 'On her period', 'Any time'];
 const text = (v, max = 200) => typeof v === 'string' ? v.slice(0, max) : '';
 const iso = v => typeof v === 'string' && /^\d{4}-\d\d-\d\d$/.test(v) && isoOf(dayNum(v)) === v ? v : '';
 const oneOf = (v, all, or) => all.includes(v) ? v : or;
@@ -15,6 +16,12 @@ const list = (v, make) => {
 };
 const byDay = (v, make) => Object.fromEntries(Object.entries(isObj(v) ? v : {}).filter(([k]) => iso(k)).map(([k, x]) => [k, make(x)]).filter(([, x]) => x));
 
+// "Known through" must lead back to her. A missing person or a circle becomes a direct link.
+export function noLoops(people) {
+  const by = new Map(people.map(p => [p.id, p]));
+  for (const p of people) { const seen = new Set([p.id]); for (let at = p.via; at; at = by.get(at).via) if (seen.has(at) || !by.has(at)) { p.via = ''; break } else seen.add(at) }
+  return people;
+}
 export function clean(raw) {
   if (!isObj(raw) || typeof raw.name !== 'string') throw new Error('Not Honey Jar data');
   const d = upgrade({ ...raw, things: objs(raw.things), wishes: objs(raw.wishes), dates: objs(raw.dates).filter(x => iso(x.date)), body: isObj(raw.body) ? raw.body : {}, born: iso(raw.born) }), b = isObj(d.body) ? d.body : {};
@@ -26,7 +33,12 @@ export function clean(raw) {
     foods: list(d.foods, x => ({ id: x.id, name: text(x.name) || 'Unnamed', kind: oneOf(x.kind, ['Loves', 'Okay', 'Avoid', 'Allergy'], 'Avoid'), note: text(x.note, 2000), had: (Array.isArray(x.had) ? x.had : []).filter(iso) })),
     things: list(d.things, x => ({ id: x.id, kind: oneOf(x.kind, ['Loves', 'Dislikes', 'Sizes', 'Other'], 'Other'), text: text(x.text) || 'Unnamed', note: text(x.note, 2000) })),
     wishes: list(d.wishes, x => ({ id: x.id, type: oneOf(x.type, ['Gift', 'Place', 'To do'], 'Gift'), text: text(x.text) || 'Unnamed', detail: text(x.detail), price: text(x.price), step: oneOf(x.step, ['0', '1', '2'], '0'), on: idOk(x.on) ? x.on : '', said: iso(x.said), note: text(x.note, 2000) })),
-    dates: list(d.dates, x => iso(x.date) && { id: x.id, name: text(x.name) || 'Unnamed', date: x.date, yearly: x.yearly === true }),
+    dates: list(d.dates, x => iso(x.date) && { id: x.id, name: text(x.name) || 'Unnamed', date: x.date, yearly: x.yearly === true && x.hers !== true, ...(x.hers === true ? { hers: true, note: text(x.note, 2000), how: text(x.how, 2000), asked: x.asked === true } : {}) }),
+    people: noLoops(list(d.people, x => ({ id: x.id, name: text(x.name, 80) || 'Unnamed', group: oneOf(x.group, PEOPLE, 'Other'), rel: text(x.rel), via: idOk(x.via) ? x.via : '', born: iso(x.born), note: text(x.note, 2000) }))),
+    care: list(d.care, x => ({ id: x.id, when: oneOf(x.when, WHEN, 'Any time'), kind: oneOf(x.kind, ['Helps', 'Avoid'], 'Avoid'), text: text(x.text) || 'Unnamed' })),
+    orders: list(d.orders, x => ({ id: x.id, kind: oneOf(x.kind, ORDER, 'Other'), place: text(x.place), text: text(x.text) || 'Unnamed', note: text(x.note, 2000) })),
+    answers: list(d.answers, x => ({ id: x.id, q: text(x.q) || 'Unnamed', text: text(x.text, 2000), date: iso(x.date) || '2000-01-01' })),
+    moments: list(d.moments, x => iso(x.date) && { id: x.id, date: x.date, text: text(x.text, 2000) || 'Unnamed' }),
     body: { height: within(b.height, 100, 230), expecting: b.expecting === true },
     weighs: list(d.weighs, x => iso(x.date) && { id: x.id, date: x.date, ...Object.fromEntries(FIELDS.map(([k, , , lo, hi]) => [k, within(x[k], lo, hi)])), note: text(x.note, 2000) }) };
 }

@@ -24,6 +24,12 @@ const I = {
   gift: '<path d="M9 21h30v21H9z" fill="url(#ga)"/><path d="M6 14h36v8H6z" fill="url(#gc)"/><path d="M24 14v28" stroke="#ffe8d6" stroke-width="4"/><path d="M24 13c-9 0-12-8-6-8 4 0 6 5 6 8zM24 13c9 0 12-8 6-8-4 0-6 5-6 8z" stroke="#ff7a9c"/>',
   place: '<path d="M24 44C13 31 9 25 9 18a15 15 0 0 1 30 0c0 7-4 13-15 26z" fill="url(#ga)"/><path d="M24 25c-4-3-6-5-6-8a3.500 3.500 0 0 1 6-2 3.500 3.500 0 0 1 6 2c0 3-2 5-6 8z" fill="#ffe8d6"/>',
   todo: '<path d="M24 5l5.500 12.500L43 19 33 28l3 14-12-7-12 7 3-14L5 19l13.500-1.500z" fill="url(#gc)"/>',
+  people: '<path d="M24 25L10 38M24 25l15 11M24 22L36 9" stroke="#ffb3c4"/><circle cx="24" cy="24" r="9" fill="url(#ga)"/><circle cx="9" cy="38" r="5" fill="url(#gc)"/><circle cx="39" cy="37" r="5" fill="url(#gb)"/><circle cx="37" cy="9" r="5" fill="url(#gc)"/>',
+  hug: '<path d="M24 23C17 18 14 14 14 11a5 5 0 0 1 10-1 5 5 0 0 1 10 1c0 3-3 7-10 12z" fill="url(#ga)"/><path d="M6 27c5-2 8 1 11 4h8c4 0 4 5 0 5h-7M25 33l11-6c4-2 7 2 4 5L27 42H15l-9-4" stroke="#ffd9a0"/>',
+  cup: '<path d="M12 15h24l-3 28H15z" fill="url(#gc)"/><path d="M9 15h30M26 15l4-11" stroke="#ffd9a0"/><circle cx="20" cy="36" r="2" fill="#7a2350"/><circle cx="27" cy="37" r="2" fill="#7a2350"/><circle cx="23" cy="30" r="2" fill="#7a2350"/>',
+  ask: '<path d="M7 9h34v24H25l-9 9v-9H7z" fill="url(#gb)"/><path d="M20 17c0-5 9-5 9 0 0 4-5 3-5 7M24 28v.500" stroke="#33091f"/>',
+  moment: '<path d="M9 8h30v33H9z" fill="#fff0e4"/><path d="M13 12h22v19H13z" fill="url(#gb)"/><path d="M24 28c-5-4-7-6-7-9a3.500 3.500 0 0 1 7-1 3.500 3.500 0 0 1 7 1c0 3-2 5-7 9z" fill="url(#ga)"/>',
+  star: '<path d="M24 6v10M24 32v10M6 24h10M32 24h10" stroke="#ffd9a0"/><path d="M24 13l3 8 8 3-8 3-3 8-3-8-8-3 8-3z" fill="url(#gc)"/>',
   own: '<path d="M24 40C12 32 8 26 8 19a8 8 0 0 1 16-3 8 8 0 0 1 16 3c0 7-4 13-16 21z" fill="url(#ga)"/>'
 };
 export const icon = id => `<svg class="ic" viewBox="0 0 48 48" aria-hidden="true">${I[id] || I.own}</svg>`;

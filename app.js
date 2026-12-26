@@ -1,7 +1,9 @@
 import * as C from './core.js';
 import * as G from './visuals.js';
 import * as B from './body.js';
-import { clean, weakPass } from './clean.js';
+import * as M from './map.js';
+import { QUESTIONS, KINDS } from './questions.js';
+import { clean, weakPass, noLoops, PEOPLE, ORDER, WHEN } from './clean.js';
 const STORE = 'little-things', $ = s => document.querySelector(s), app = $('#app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const uid = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), x => x.toString(16).padStart(2, '0')).join('');
@@ -38,6 +40,7 @@ function change(msg, fn) { // every edit goes through here, so every edit can be
 /* ---- lock and first run ---- */
 function lock() {
   d = key = head = null; isDemo = false; q = ''; kind = 'All'; tab = 'today';
+  map?.stop(); map = null; picked = ''; skip = 0; mapSeen = false; document.body.classList.remove('fixed');
   $('#sheet').close(); $('#toast').hidden = true; $('nav').hidden = true; $('#gear').hidden = true;
   $('#title').textContent = 'Honey Jar'; $('#sub').textContent = '';
   if (document.documentElement.dataset.demo) return startDemo();
@@ -153,7 +156,7 @@ function editItem(list, id, title, fields, defaults) {
     v => change(it ? 'Saved' : 'Added', () => { it ? Object.assign(d[list].find(x => x.id === id), v) : d[list].unshift({ ...defaults, ...v, id: uid() }) }),
     it && (() => change('Deleted', () => { d[list] = d[list].filter(x => x.id !== id) })));
 }
-const edit = {
+const edit = { ...more(),
   since: () => setSince(),
   born: () => profileSheet(),
   food: id => editItem('foods', id, 'food', [['name', 'Food or drink', 'text', 1], ['kind', 'How does she feel about it?', 'select', FOOD], ['note', 'Note', 'area']], { name: '', kind: 'Loves', note: '', had: [] }),
@@ -172,6 +175,88 @@ const edit = {
   },
   date: id => editItem('dates', id, 'date', [['name', 'What is it?', 'text', 1], ['date', 'Date', 'date', 1], ['yearly', 'Repeats every year', 'check']], { name: '', date: today(), yearly: true })
 };
+
+/* ---- her people, support, orders, questions and moments ---- */
+const HER = [['food', 'Food'], ['loves', 'Details'], ['people', 'People'], ['care', 'Support'], ['orders', 'Orders'], ['wish', 'Wishlist'], ['ask', 'Questions'], ['moments', 'Moments'], ['body', 'Body']];
+const CARE = { Sad: ['sad', ['sad']], Stressed: ['anxious', ['anxious']], Upset: ['irritable', ['irritable']], Tired: ['tired', ['tired']], Unwell: ['headache', ['headache', 'backache', 'noappetite', 'bloated']], 'On her period': ['cramps', ['cramps']], 'Any time': ['hug', []] };
+const whenShe = w => w === 'Any time' ? 'Any time' : w === 'On her period' ? 'When she is on her period' : `When she is ${w.toLowerCase()}`;
+let map = null, picked = '', skip = 0, mapSeen = false;
+function more() { // forms for the newer lists; `edit` gathers them
+  return {
+    person: id => {
+      const it = d.people.find(x => x.id === id), below = new Set([id]); // someone can't be known through a person they introduced
+      for (let grew = !!it; grew;) { grew = false; for (const p of d.people) if (below.has(p.via) && !below.has(p.id)) { below.add(p.id); grew = true } }
+      sheet(it ? 'Edit person' : 'Add someone', [['name', 'Name', 'text', 1], ['rel', 'Who are they to her?', 'text'], ['group', 'Group', 'select', PEOPLE], ['via', 'Known through', 'select', [['', 'Her directly'], ...d.people.filter(p => !below.has(p.id)).map(p => [p.id, p.name])]], ['born', 'Birthday (any year is fine)', 'date'], ['note', 'Good to know', 'area']],
+        it || { name: '', rel: '', group: 'Family', via: '', born: '', note: '' }, v => change(it ? 'Saved' : 'Added', () => {
+          const p = { ...v, id: it ? id : uid() }; d.people = noLoops(it ? d.people.map(x => x.id === id ? p : x) : [...d.people, p]); picked = p.id; d = C.sameBirthday(d, p);
+        }), it && (() => change('Deleted', () => { picked = ''; d.people = d.people.filter(x => x.id !== id).map(x => x.via === id ? { ...x, via: it.via } : x) })), '<p class="small">Keep it kind: only things she would be happy for you to remember.</p>');
+    },
+    care: id => editItem('care', id, 'support note', [['when', 'When?', 'select', WHEN.map(w => [w, whenShe(w)])], ['kind', 'Does it help?', 'select', [['Helps', 'It helps'], ['Avoid', 'It makes things worse']]], ['text', 'What is it?', 'text', 1]], { when: tab === 'care' && CARE[kind] ? kind : 'Any time', kind: 'Helps', text: '' }),
+    order: id => editItem('orders', id, 'order', [['place', 'Shop or kind of place', 'text', 1], ['text', 'What does she order?', 'text', 1], ['kind', 'Type', 'select', ORDER], ['note', 'Note', 'area']], { place: '', text: '', kind: 'Drink', note: '' }),
+    moment: id => editItem('moments', id, 'moment', [['text', 'What happened?', 'area'], ['date', 'When', 'date', 1]], { text: '', date: today() }),
+    answer: id => { const it = d.answers.find(x => x.id === id); if (it) answerSheet(it.q, it) },
+    ask: i => QUESTIONS[i] && answerSheet(QUESTIONS[i].q),
+    own: () => sheet('Your own question', [['q', 'What do you want to ask her?', 'text', 1], ['text', 'Her answer', 'area'], ['date', 'When', 'date', 1]], { date: today() }, v => change('Added', () => { d.answers.unshift({ ...v, id: uid() }) })),
+    event: id => { const it = d.dates.find(x => x.id === id), past = it && it.date <= today();
+      sheet(it ? 'Edit her big day' : 'Add her big day', [['name', 'What is it?', 'text', 1], ['date', 'Date', 'date', 1], ['note', 'Good to know', 'area'], ...(past ? [['how', 'How did it go?', 'area']] : [])], it || { name: '', date: today(), note: '' },
+        v => change(it ? 'Saved' : 'Added', () => { it ? Object.assign(d.dates.find(x => x.id === id), v) : d.dates.unshift({ how: '', ...v, yearly: false, hers: true, asked: false, id: uid() }) }), it && (() => change('Deleted', () => { d.dates = d.dates.filter(x => x.id !== id) })), it ? '' : '<p class="small">An exam, interview, trip or anything that matters to her. Today will remind you to ask how it went.</p>'); }
+  };
+}
+const answerSheet = (q, it) => sheet(q, [['text', 'Her answer', 'area'], ['date', 'When she told you', 'date', 1]], it || { text: '', date: today() },
+  v => change('Saved', () => { it ? Object.assign(d.answers.find(x => x.id === it.id), v) : d.answers.unshift({ q, ...v, id: uid() }) }), it && (() => change('Deleted', () => { d.answers = d.answers.filter(x => x.id !== it.id) })));
+const card = (icon, title, body, acts) => `<section class="odd note"><div class="top">${G.icon(icon)}<h3>${title}</h3></div>${body}${acts ? `<div class="acts">${acts}</div>` : ''}</section>`;
+function careNow() { // what helps, when today's log or period says she may need it
+  if (!d.cycleOn) return '';
+  const t = today(), log = d.logs[t] || {}, s = C.cycleStats(d.periods, t), on = WHEN.filter(w => CARE[w][1].some(k => log[k]) || w === 'On her period' && s.last && C.periodOn(d.periods, t, s.length, t)).filter(w => d.care.some(x => x.when === w));
+  return on.slice(0, 2).map(w => card(CARE[w][0], whenShe(w), ['Helps', 'Avoid'].map(k => d.care.filter(x => x.when === w && x.kind === k)).map((l, i) => l.length ? `<p><b>${i ? 'Avoid' : 'Helps'}:</b> ${l.map(x => esc(x.text)).join('. ')}</p>` : '').join(''), '')).join('');
+}
+function forToday() { // the small cards on Today
+  const t = today(), r = C.recall(d.moments, t), x = d.answers.some(a => a.date === t) ? null : C.questionFor(QUESTIONS, d.answers, t, skip);
+  const days = C.followUps(d.dates, t).slice(0, 2).map(e => { const n = C.diff(e.date, t), on = n < 0 ? 'tomorrow' : n ? n === 1 ? 'yesterday' : `${n} days ago` : 'today';
+    return card('star', `${esc(e.name)}: ${on}`, `<p>${n < 1 ? 'Wish her luck, or ask how she feels about it.' : 'Ask her how it went.'}${e.note ? ` ${esc(e.note)}.` : ''}</p>`, n < 0 ? '' : `<button class="main" data-edit="event" data-id="${esc(e.id)}">Write it down</button><button data-asked="${esc(e.id)}">Done</button>`) }).join('');
+  return careNow() + days + (r ? card('moment', r.ago, `<p>${esc(r.text)}</p>`, '') : '') + (x ? card('ask', 'Ask her today', `<p class="lead">${esc(x.q)}</p>`, `<button class="main" data-edit="ask" data-id="${QUESTIONS.indexOf(x)}">Save her answer</button><button data-skip>Another one</button>`) : '');
+}
+const V2 = {
+  people() {
+    const list = PEOPLE.map(k => [k, d.people.filter(p => p.group === k)]).filter(x => x[1].length), via = p => d.people.find(x => x.id === p.via)?.name;
+    if (!d.people.length) return `${seg()}<section class="gate"><h2>Who matters to her?</h2><p>Add her family, friends and pets, and see them around her as a 3D map. Next time she mentions someone, you will know who it is.</p><div class="acts"><button class="main" data-add="person">Add the first person</button></div></section>`;
+    return `${seg()}<section><div class="head"><h2>Her people</h2><button class="main" data-add="person">Add</button></div>
+    <div class="stage" id="stage"><canvas id="map" role="img" aria-label="A 3D map of ${plural(d.people.length, 'person').replace('persons', 'people')} around ${esc(d.name)}. The same people are listed below."></canvas>
+    <div class="mapkey">${list.map(([k]) => `<span><i class="g-${k.toLowerCase()}"></i>${k}</span>`).join('')}</div>
+    <div class="mapbtns"><button data-zoom=".8" aria-label="Zoom in">+</button><button data-zoom="1.25" aria-label="Zoom out">−</button><button id="full">Full screen</button></div><div id="pcard" aria-live="polite" hidden></div></div>
+    <p class="small">Drag to turn, pinch to zoom, and tap someone to fly to them.</p></section>
+    ${list.map(([k, l]) => `<section><h2>${k}</h2><ul>${l.map(p => row('person', p.id, p.name, '', [p.rel, p.via && via(p) && `Through ${via(p)}`, p.born && `🎂 ${fmt(p.born)}`, p.note].filter(Boolean).join(' · '))).join('')}</ul></section>`).join('')}`;
+  },
+  care() {
+    const all = WHEN.filter(w => (kind === 'All' || kind === w) && d.care.some(x => x.when === w));
+    return `${seg()}<section><div class="head"><h2>How to support her</h2><button class="main" data-add="care">Add</button></div><div class="chips">${['All', ...WHEN].map(k => `<button data-kind="${k}" aria-pressed="${k === kind}">${k}</button>`).join('')}</div>
+    ${all.length ? '' : empty(d.care.length ? 'Nothing here yet.' : 'Ask her what helps on a hard day, and what makes it worse. Save it here for when you need it.')}</section>
+    ${all.map(w => `<section><div class="top">${G.icon(CARE[w][0])}<h2>${whenShe(w)}</h2></div><ul>${['Helps', 'Avoid'].flatMap(k => d.care.filter(x => x.when === w && x.kind === k)).map(x => row('care', x.id, x.text, x.kind, '')).join('')}</ul></section>`).join('')}
+    <section><p class="small">${d.cycleOn ? 'When you log how she feels, matching notes show on Today.' : 'With cycle tracking on, matching notes show on Today when you log how she feels.'} If she is often very low or not safe, encourage her to talk to someone she trusts or a doctor.</p></section>`;
+  },
+  orders() { return listView('orders', ORDER, x => `${x.place}: ${x.text}`, 'order', 'Save her bubble tea, coffee or usual dinner, so you can order without asking.', x => `<button class="had" data-copy="${esc(x.id)}">Copy</button>`, x => x.note) },
+  ask() {
+    const got = d.answers.filter(a => kind === 'All' || QUESTIONS.find(x => x.q === a.q)?.kind === kind), done = new Set(d.answers.map(a => a.q)), left = QUESTIONS.map((x, i) => [x, i]).filter(([x]) => (kind === 'All' || x.kind === kind) && !done.has(x.q));
+    return `${seg()}<section><div class="head"><h2>Questions</h2><button class="main" data-add="own">Add your own</button></div><div class="chips">${['All', ...KINDS].map(k => `<button data-kind="${k}" aria-pressed="${k === kind}">${k}</button>`).join('')}</div></section>
+    ${got.length ? `<section><h2>What she told you</h2><ul>${got.map(a => row('answer', a.id, a.q, '', [a.text || 'No answer written yet', fmt(a.date, { day: 'numeric', month: 'short', year: 'numeric' })].join(' · '))).join('')}</ul></section>` : ''}
+    <section><h2>Still to ask</h2><ul>${left.map(([x, i]) => row('ask', String(i), x.q, '', '')).join('')}</ul>${left.length ? '' : empty('You have asked them all.')}<p class="small">Let it come up naturally. She can always say she would rather not answer.</p></section>`;
+  },
+  moments() {
+    const l = [...d.moments].sort((a, b) => a.date < b.date ? 1 : -1);
+    return `${seg()}<section><div class="head"><h2>Little moments</h2><button class="main" data-add="moment">Add</button></div><ul>${l.map(m => row('moment', m.id, m.text, '', fmt(m.date, { day: 'numeric', month: 'long', year: 'numeric' }))).join('')}</ul>${l.length ? '' : empty('One line about something sweet or funny. It comes back on Today a month, six months and a year later.')}</section>`;
+  }
+};
+function startMap() {
+  map?.stop(); map = null; const c = $('#map'); if (!c) return;
+  if (!d.people.some(p => p.id === picked)) picked = '';
+  map = M.start(c, d.people, d.name, { picked, intro: !mapSeen, calm: matchMedia('(prefers-reduced-motion:reduce)').matches, onPick: showPerson }); mapSeen = true; showPerson(picked);
+}
+function showPerson(id) {
+  picked = id; const el = $('#pcard'), p = d?.people.find(x => x.id === id); if (!el) return; el.hidden = !p; if (!p) return;
+  const via = d.people.find(x => x.id === p.via), next = p.born && C.nextDate({ date: p.born, yearly: true }, today());
+  el.innerHTML = `<div><b>${esc(p.name)}</b><span>${esc([p.rel || p.group, via && `Through ${via.name}`].filter(Boolean).join(' · '))}</span>${next ? `<span>🎂 ${fmt(next)}, ${when(next).toLowerCase()}</span>` : ''}${p.note ? `<span>${esc(p.note)}</span>` : ''}</div><button data-edit="person" data-id="${esc(p.id)}">Edit</button>`;
+}
+function fullMap(on) { const s = $('#stage'); if (!s) return; s.classList.toggle('full', on); document.body.classList.toggle('fixed', on); $('#full').textContent = on ? 'Close' : 'Full screen'; map?.go() }
 
 /* ---- body measurements ---- */
 const num = (v, n = 1) => String(+(+v).toFixed(n));
@@ -254,7 +339,7 @@ function bodyView() {
 const upcoming = () => C.allDates(d).map(x => ({ ...x, next: C.nextDate(x, today()) })).sort((a, b) => a.next < b.next ? -1 : 1);
 const when = iso => { const n = C.diff(today(), iso); return n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : n > 0 ? `In ${n} days` : `${plural(-n, 'day')} ago` };
 const row = (type, id, title, tag, note, side = '') => `<li><button class="row" data-edit="${type}" data-id="${esc(id)}"><b>${esc(title)}</b>${tag ? `<i class="tag t-${esc(tag.split(' ')[0].toLowerCase())}">${esc(tag)}</i>` : ''}${note ? `<span>${esc(note)}</span>` : ''}</button>${side}</li>`;
-const dateRow = (x, long) => row(x.id === 'born' ? 'born' : 'date', x.id, C.isBirthday(x) ? `🎂 ${x.name}` : x.name, '', `${when(x.next)}, ${fmt(x.next, long ? { day: 'numeric', month: 'short', year: 'numeric' } : undefined)}${x.id === 'born' ? `. Turning ${B.age(x.date, x.next)}` : ''}`);
+const dateRow = (x, long) => row(x.id === 'born' ? 'born' : x.person ? 'person' : x.hers ? 'event' : 'date', x.person || x.id, C.isBirthday(x) ? `🎂 ${x.name}` : x.name, '', `${when(x.next)}, ${fmt(x.next, long ? { day: 'numeric', month: 'short', year: 'numeric' } : undefined)}${x.id === 'born' ? `. Turning ${B.age(x.date, x.next)}` : ''}${long && x.hers && (x.how || x.note) ? ` · ${x.how || x.note}` : ''}`);
 const wishRow = w => {
   const k = WISH[w.type], on = w.on === 'since' ? (d.since ? 'your anniversary' : '') : C.allDates(d).find(x => x.id === w.on)?.name, gift = w.type === 'Gift', next = k.steps[+w.step + 1];
   const note = [gift && w.detail, gift && w.price, on && `For ${on}`, w.said && `Mentioned ${fmt(w.said)}`, w.note].filter(Boolean).join(' · ');
@@ -333,7 +418,7 @@ function hormoneSheet() {
   sheet('Four hormones, one cycle', [], {}, () => {}, null, `<p>These messengers rise and fall together each month. The waves show the usual pattern across her cycle length.</p>${G.HORMONES.map(([id, name, text]) => `<section class="horm h-${id}"><svg viewBox="0 0 320 90" role="img" aria-label="${name} across a typical cycle"><path class="f" d="${G.curve(id, s, 1, s.cycle, 320, 90)}L320 90L0 90z"/><path class="l" d="${G.curve(id, s, 1, s.cycle, 320, 90)}"/></svg><h3>${name}</h3><p>${text}</p></section>`).join('')}<p class="small">For learning only. Honey Jar can't measure hormones or give medical advice.</p>`);
 }
 function addSheet() {
-  const el = sheet('Add something sweet', [], {}, () => {}, null, `<div class="adds">${[['food', 'Food', 'sweet'], ['thing', 'Detail', 'own'], ['wish', 'Wish', 'gift'], ['date', 'Date', 'happy'], ...(d.cycleOn ? [['day', 'How she feels', 'calm']] : []), ...(d.bodyOn ? [['body', 'Body', 'energised']] : [])].map(([k, t, i]) => `<button type="button" data-new="${k}">${G.icon(i)}${t}</button>`).join('')}</div>`);
+  const el = sheet('Add something sweet', [], {}, () => {}, null, `<div class="adds">${[['food', 'Food', 'sweet'], ['thing', 'Detail', 'own'], ['wish', 'Wish', 'gift'], ['person', 'Person', 'people'], ['care', 'Support', 'hug'], ['order', 'Order', 'cup'], ['moment', 'Moment', 'moment'], ['event', 'Her big day', 'star'], ['date', 'Date', 'happy'], ...(d.cycleOn ? [['day', 'How she feels', 'calm']] : []), ...(d.bodyOn ? [['body', 'Body', 'energised']] : [])].map(([k, t, i]) => `<button type="button" data-new="${k}">${G.icon(i)}${t}</button>`).join('')}</div>`);
   el.querySelectorAll('[data-new]').forEach(b => b.onclick = () => { el.close(); b.dataset.new === 'day' ? daySheet(today()) : b.dataset.new === 'body' ? (enter('body'), d.body.height && d.born ? weighSheet() : profileSheet()) : edit[b.dataset.new]() });
 }
 function guess(s) {
@@ -377,6 +462,7 @@ const V = {
     ${d.since && cyc ? `<section><h2>Cycle</h2><p class="empty">Day ${s.day} of about ${s.cycle}. ${guess(s)}</p></section>` : ''}
     ${no.length ? `<p class="warn"><b>Allergy:</b> ${no.map(f => esc(f.name)).join(', ')}</p>` : ''}
     ${occ ? `<button class="occ" data-gifts>${G.icon('gift')}<span><b>${C.isBirthday(occ) ? '🎂 ' : ''}${esc(occ.name)}: ${when(occ.date).toLowerCase()}</b>${occ.ideas + occ.bought ? [occ.ideas && `${plural(occ.ideas, 'gift idea')} saved`, occ.bought && `${plural(occ.bought, 'gift')} bought`].filter(Boolean).join(', ') : 'No gift ideas saved yet'}</span></button>` : ''}
+    ${forToday()}
     ${!isDemo && !head?.rec && !localStorage.getItem(LATER) ? '<section class="odd"><h3>In case you forget your passcode</h3><p>Set up a recovery code now. It can\'t be added after you forget.</p><div class="acts"><button class="main" data-setcode>Set it up</button><button data-later>Not now</button></div></section>' : ''}
     <section><h2>Coming up</h2><ul>${up.slice(0, 4).map(x => x[1]).join('')}</ul>${up.length ? '' : empty('No dates yet.')}</section>
     ${loves || gift || out ? `<section><h2>Ideas for you</h2><ul>${loves ? row('food', loves.id, `Get her ${loves.name}`, '', loves.had.length ? `Last had ${fmt(loves.had.at(-1))}. ${loves.note}` : loves.note) : ''}${gift ? row('wish', gift.id, `Gift: ${gift.text}`, '', [gift.detail, gift.note].filter(Boolean).join(' · ')) : ''}${out ? row('wish', out.id, `${out.type === 'Place' ? 'Take her to' : 'Do together'}: ${out.text}`, '', out.note) : ''}</ul></section>` : ''}
@@ -401,7 +487,7 @@ const V = {
     x => { const had = x.had.includes(today()); return ['Avoid', 'Allergy'].includes(x.kind) ? '' : `<button class="had" data-had="${esc(x.id)}" aria-pressed="${had}">${had ? 'Had today' : 'Ate today'}</button>` },
     x => [x.note, x.had.length ? `Last had ${fmt(x.had.at(-1))}` : ''].filter(Boolean).join(' · ')) },
   loves() { return seg() + aboutHer() + listView('things', THING, x => x.text, 'thing', 'Add something she mentioned, so you remember it later.', () => '', x => x.note) },
-  body: bodyView,
+  body: bodyView, ...V2,
   wish() {
     const r = d.wishes.filter(w => (kind === 'All' || w.type === kind) && [w.text, w.detail, w.note].join(' ').toLowerCase().includes(q.toLowerCase())), open = r.filter(w => w.step !== '2'), done = r.filter(w => w.step === '2');
     return `${seg()}<section><div class="head">${search()}<button class="main" data-add="wish">Add</button></div>
@@ -409,13 +495,14 @@ const V = {
     ${done.length ? `<section><h2>Made happen</h2><ul>${done.map(wishRow).join('')}</ul></section>` : ''}`;
   },
   dates() {
-    const all = upcoming(), next = all.filter(x => x.next >= today()), past = all.filter(x => x.next < today()).reverse(), li = x => dateRow(x, true);
+    const hers = upcoming().filter(x => x.hers), all = upcoming().filter(x => !x.hers), next = all.filter(x => x.next >= today()), past = all.filter(x => x.next < today()).reverse(), li = x => dateRow(x, true);
     return `<section><div class="head"><h2>Together</h2><button data-add="since">${d.since ? 'Change start' : 'Set start date'}</button></div>${d.since ? `<ul>${ahead().slice(0, 4).map(milestoneRow).join('')}</ul>` : empty('Set the day you got together to see 1 month, 100 days, 1 year and more.')}
-    <div class="acts">${d.since ? '<button id="allm">All milestones to 100 years</button>' : ''}<button class="main" id="remind">Add reminders to my calendar</button></div><p class="small">Saves a file with your milestones for the next two years, your anniversary every year after that, and the dates below. It holds no cycle, food or wishlist details. Add it again after you change a date.</p></section>
-    <section><div class="head"><h2>Dates</h2><button class="main" data-add="date">Add</button></div><ul>${next.map(li).join('')}</ul>${next.length ? '' : empty('Add a trip, a concert or anything to look forward to.')}${d.born ? '' : '<div class="acts"><button data-add="born">Add her birthday</button></div>'}</section>${past.length ? `<section><h2>Past</h2><ul>${past.map(li).join('')}</ul></section>` : ''}`;
+    <div class="acts">${d.since ? '<button id="allm">All milestones to 100 years</button>' : ''}<button class="main" id="remind">Add reminders to my calendar</button></div><p class="small">Saves a file with your milestones for the next two years, your anniversary every year after that, and the dates below. That includes birthdays and her big days, by name. It holds no cycle, food or wishlist details. Add it again after you change a date.</p></section>
+    <section><div class="head"><h2>Dates</h2><button class="main" data-add="date">Add</button></div><ul>${next.map(li).join('')}</ul>${next.length ? '' : empty('Add a trip, a concert or anything to look forward to.')}${d.born ? '' : '<div class="acts"><button data-add="born">Add her birthday</button></div>'}</section>
+    <section><div class="head"><h2>Her big days</h2><button data-add="event">Add</button></div><ul>${[...hers.filter(x => x.next >= today()), ...hers.filter(x => x.next < today()).reverse()].map(li).join('')}</ul>${hers.length ? '' : empty('Exams, interviews and trips, so you can wish her luck and ask how it went.')}</section>${past.length ? `<section><h2>Past</h2><ul>${past.map(li).join('')}</ul></section>` : ''}`;
   }
 };
-const seg = () => `<div class="seg">${[['food', 'Food'], ['loves', 'Details'], ['wish', 'Wishlist'], ['body', 'Body']].map(([k, t]) => `<button data-tab="${k}" aria-pressed="${tab === k}">${t}</button>`).join('')}</div>`;
+const seg = () => `<div class="seg">${HER.map(([k, t]) => `<button data-tab="${k}" aria-pressed="${tab === k}">${t}</button>`).join('')}</div>`;
 const search = () => `<input id="q" type="search" placeholder="Search" aria-label="Search" value="${esc(q)}">`;
 function listView(list, kinds, name, type, none, side, note) {
   return `${type === 'thing' ? '' : seg()}<section><div class="head">${search()}<button class="main" data-add="${type}">Add</button></div>
@@ -428,8 +515,12 @@ function listView(list, kinds, name, type, none, side, note) {
 function render() {
   if (!d) return;
   $('#title').textContent = d.name; $('#sub').textContent = isDemo ? 'Made-up data, nothing is saved' : fmt(today(), { weekday: 'long', day: 'numeric', month: 'long' });
-  document.querySelectorAll('nav [data-tab]').forEach(b => (b.dataset.tab === tab || b.dataset.tab === 'food' && ['loves', 'wish', 'body'].includes(tab)) ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
+  document.querySelectorAll('nav [data-tab]').forEach(b => (b.dataset.tab === tab || b.dataset.tab === 'food' && HER.some(x => x[0] === tab)) ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
   app.innerHTML = V[tab]();
+  document.body.classList.remove('fixed');
+  const bar = $('.seg'), on = bar?.querySelector('[aria-pressed=true]'); if (on) bar.scrollLeft = on.offsetLeft - (bar.clientWidth - on.offsetWidth) / 2;
+  if (tab !== 'people') { map?.stop(); map = null }
+  if (tab === 'people') startMap();
   if (tab === 'cycle') startStrip();
 }
 
@@ -556,7 +647,12 @@ app.onfocusin = readPoint;
 app.onclick = e => {
   readPoint(e);
   const b = e.target.closest('button'); if (!b || !d) return; const x = b.dataset;
-  if (x.tab) { q = ''; kind = 'All'; enter(x.tab) }
+  if (x.tab) { q = ''; kind = 'All'; picked = ''; mapSeen = false; enter(x.tab) }
+  else if (x.zoom) map?.zoom(+x.zoom);
+  else if (b.id === 'full') fullMap(!$('#stage').classList.contains('full'));
+  else if ('skip' in x) { skip++; render() }
+  else if (x.asked) change('Done', () => { d.dates.find(e => e.id === x.asked).asked = true });
+  else if (x.copy) { const o = d.orders.find(o => o.id === x.copy); navigator.clipboard?.writeText(o.text).then(() => toast('Copied'), () => toast('Could not copy.')) }
   else if (x.pick) goTo(+x.pick, true);
   else if (x.phase) { const s = C.cycleStats(d.periods, today()); for (let n = 1; n <= span(s); n++) if (C.phaseOf(n, s) === x.phase) { goTo(n, true); break } }
   else if ('setcode' in x) setCode();
@@ -590,6 +686,7 @@ document.addEventListener('visibilitychange', () => { // hide in the app switche
 lock();
 window.onBack = () => { // Android back button: true means handled here
   if ($('#sheet').open) { $('#sheet').close(); return true }
+  if ($('.stage.full')) { fullMap(false); return true }
   if (d && tab !== 'today') { enter(); return true }
   return false;
 };

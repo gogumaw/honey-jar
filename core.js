@@ -226,12 +226,29 @@ export function readCode(text) { // the tidy form that was shown, or '' if it wa
   return s.length === 24 && [...s].every(c => ABC.includes(c)) && check(s.slice(0, 23)) === s[23] ? s.match(/.{4}/g).join('-') : '';
 }
 
-export const blank = name => ({ v: 1, name, since: '', born: '', cycleOn: false, fertileOn: false, periods: [], notes: {}, logs: {}, customs: [], foods: [], things: [], wishes: [], dates: [], bodyOn: false, body: { height: '', expecting: false }, weighs: [] });
+export const blank = name => ({ v: 1, name, since: '', born: '', cycleOn: false, fertileOn: false, periods: [], notes: {}, logs: {}, customs: [], foods: [], things: [], wishes: [], dates: [], people: [], care: [], orders: [], answers: [], moments: [], bodyOn: false, body: { height: '', expecting: false }, weighs: [] });
 // Fill in anything an older version did not save, and move old gift ideas into the wishlist.
 // Her birthday is saved once, as `born`. Dates, reminders, the wishlist and body results all read it from there.
 export const bornName = name => !name || name === 'Her' ? 'Her birthday' : `${name}'s birthday`;
 export const isBirthday = x => /birth ?day|\bb-?day\b|生日/i.test(x.name);
-export const allDates = d => d.born ? [{ id: 'born', name: bornName(d.name), date: d.born, yearly: true }, ...d.dates] : d.dates;
+export const allDates = d => [...(d.born ? [{ id: 'born', name: bornName(d.name), date: d.born, yearly: true }] : []),
+  ...(d.people || []).filter(p => p.born).map(p => ({ id: 'p-' + p.id, person: p.id, name: `${p.name}'s birthday`, date: p.born, yearly: true })), ...d.dates];
+// Big days in her life: ask how it went for a week afterwards, unless that is already written down or dismissed.
+export const followUps = (dates, today) => dates.filter(x => x.hers && !x.how && !x.asked && diff(x.date, today) >= -1 && diff(x.date, today) <= 7).sort((a, b) => a.date < b.date ? -1 : 1);
+export function recall(moments, today) { // a moment from exactly 1, 3 or 6 months ago, or any number of years
+  for (const m of [...moments].sort((a, b) => a.date < b.date ? -1 : 1)) for (const n of [1, 3, 6, ...Array.from({ length: 80 }, (_, i) => 12 * (i + 1))])
+    if (addMonths(m.date, n) === today) return { ...m, ago: n < 12 ? `${n} month${n === 1 ? '' : 's'} ago` : `${n / 12} year${n === 12 ? '' : 's'} ago` };
+  return null;
+}
+export function questionFor(all, answers, today, skip = 0) { // one a day, never one she has answered
+  const done = new Set(answers.map(x => x.q)), left = all.filter(x => !done.has(x.q));
+  return left.length ? left[(dayNum(today) * 7 + skip) % left.length] : null;
+}
+export function sameBirthday(d, person) { // a date typed before the person was added becomes the person's birthday
+  const t = s => String(s).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ''), names = [person.name, person.rel].filter(Boolean).map(t);
+  const same = new Set(!person.born ? [] : d.dates.filter(x => x.yearly && x.date.slice(5) === person.born.slice(5) && names.some(n => ['', 's'].some(e => ['birthday', 'bday'].some(b => t(x.name) === n + e + b)))).map(x => x.id));
+  return same.size ? { ...d, dates: d.dates.filter(x => !same.has(x.id)), wishes: d.wishes.map(w => same.has(w.on) ? { ...w, on: 'p-' + person.id } : w) } : d;
+}
 export function isHerBirthday(x, name) { // "Birthday", "Her birthday" or "Mia's birthday", but not "Mum's birthday"
   const t = s => String(s).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ''), n = t(name);
   return !!x.yearly && ['', 'her', 'my girlfriends', 'my gfs', 'my wifes', 'my partners', n, n + 's'].some(w => ['birthday', 'bday', 'birthdate', 'dateofbirth'].some(b => t(x.name) === t(w) + b));
@@ -248,10 +265,10 @@ export function upgrade(d, year = new Date().getFullYear()) {
 }
 export function giftFor(d, today) {
   const gifts = d.wishes.filter(w => w.type === 'Gift' && w.step !== '2'), known = new Set(['since', ...allDates(d).map(x => x.id)]);
-  const list = allDates(d).map(x => ({ id: x.id, name: x.name, date: nextDate(x, today) }));
+  const list = allDates(d).map(x => ({ person: x.person, id: x.id, name: x.name, date: nextDate(x, today) }));
   if (d.since) { const date = nextDate({ date: d.since, yearly: true }, today); if (date > d.since) list.push({ id: 'since', name: 'Your anniversary', date }) }
   return list.filter(x => x.date >= today && diff(today, x.date) <= 60).sort((a, b) => a.date < b.date ? -1 : 1).map(x => {
-    const usual = x.id === 'since' || /birthday|anniversary|valentine|christmas/i.test(x.name);
+    const usual = !x.person && (x.id === 'since' || /birthday|anniversary|valentine|christmas/i.test(x.name));
     const mine = gifts.filter(w => w.on === x.id || usual && w.step === '0' && !known.has(w.on));
     return { ...x, usual, ideas: mine.filter(w => w.step === '0').length, bought: mine.filter(w => w.step === '1').length };
   }).find(x => x.usual || x.ideas || x.bought) || null;
@@ -283,5 +300,13 @@ export function demo(today) {
       { id: 'w4', type: 'To do', text: 'Pottery class', detail: '', price: '', step: '1', on: '', said: ago(30), note: '' },
       { id: 'w5', type: 'Place', text: 'Night market', detail: '', price: '', step: '2', on: '', said: ago(60), note: '' }],
     dates: [
-      { id: 'd3', name: 'Concert night', date: addDays(today, 9), yearly: false }] };
+      { id: 'd3', name: 'Concert night', date: addDays(today, 9), yearly: false },
+      { id: 'd4', name: 'Job interview', date: ago(1), yearly: false, hers: true, note: 'Second round, she was nervous', how: '', asked: false }],
+    people: [['m1', 'Lin', 'Family', 'Mum', '', 71, 'Loves orchids. Always asks if you have eaten'], ['m2', 'David', 'Family', 'Dad', '', null, 'Talks about old cars'], ['m3', 'Ken', 'Family', 'Little brother', '', null, 'Studying design'], ['m4', 'Popo', 'Family', 'Grandma', 'm1', null, 'Makes the best dumplings'], ['m5', 'Aunt May', 'Family', 'Aunt', 'm4', null, ''],
+      ['m6', 'Aisha', 'Friends', 'Best friend since school', '', 130, 'Knows everything first'], ['m7', 'Priya', 'Friends', 'Climbing friend', 'm6', null, ''], ['m8', 'Jo', 'Friends', 'University housemate', '', null, 'Lives in Penang now'], ['m9', 'Mochi', 'Pets', 'Cat', '', null, 'Hates the vacuum'], ['m10', 'Dana', 'Work', 'Manager', '', null, 'Supportive'], ['m11', 'Wei', 'Work', 'Sits next to her', 'm10', null, 'Shares snacks']]
+      .map(([id, name, group, rel, via, days, note]) => ({ id, name, group, rel, via, born: days ? `${y - 40}${addDays(today, days).slice(4)}` : '', note })),
+    care: [['Sad', 'Helps', 'Sit with her first, advice later'], ['Sad', 'Avoid', 'Telling her to cheer up'], ['On her period', 'Helps', 'Hot water bottle and ginger tea'], ['Stressed', 'Helps', 'A walk without phones'], ['Tired', 'Helps', 'Order dinner so she can rest'], ['Any time', 'Helps', 'A good morning message']].map(([when, kind, text], i) => ({ id: 'c' + i, when, kind, text })),
+    orders: [['Drink', 'Bubble tea', 'Brown sugar milk, less ice, 25% sugar', 'No pudding'], ['Drink', 'Coffee', 'Iced oat latte', ''], ['Food', 'Noodle shop', 'Dry noodles, extra chilli, no peanuts', '']].map(([kind, place, text, note], i) => ({ id: 'o' + i, kind, place, text, note })),
+    answers: [{ id: 'a1', q: 'What was your favourite childhood meal?', text: 'Popo\'s dumplings on Sundays', date: ago(5) }],
+    moments: [{ id: 'n1', date: addMonths(today, -1), text: 'She laughed so hard at the penguin video that she cried' }, { id: 'n2', date: ago(12), text: 'Got caught in the rain and shared one umbrella' }] };
 }

@@ -7,6 +7,7 @@ Everything is encrypted and stays on your phone. There is no account, no server 
 <p>
   <img src="docs/today.png" width="240" alt="Today screen with days together and upcoming dates">
   <img src="docs/cycle.png" width="240" alt="Cycle screen with the current phase">
+  <img src="docs/people.png" width="240" alt="3D map of the people in her life">
   <img src="docs/wishlist.png" width="240" alt="Wishlist screen with gifts, places and things to do">
 </p>
 
@@ -15,6 +16,10 @@ Everything is encrypted and stays on your phone. There is no account, no server 
 ## Features
 
 - **Food and favourites:** foods they love, avoid or are allergic to, plus likes, dislikes and sizes
+- **Her people:** family, friends and pets on a 3D map you can spin, zoom and tap
+- **Support notes:** what helps on a hard day and what to avoid, shown when they are needed
+- **Question of the day:** 75 questions to ask, with the answers saved
+- **Usual orders, little moments and big days:** how they take their coffee, memories that come back later, and a reminder to ask how it went
 - **Wishlist:** gifts, places to go and things to do together
 - **Dates:** birthday, days together, milestones and anniversaries, with reminders you can add to your phone's calendar
 - **Cycle tracking (optional):** period history, estimated phases, common feelings in each phase and an estimated chance of pregnancy
@@ -81,6 +86,8 @@ The app needs Android 8.0 or later. Sign every update with the same key, or Andr
 | `body.js` | Body measurement calculations and suggestions |
 | `clean.js` | Checks saved data and backups before they are used |
 | `visuals.js` | Icons and illustrations |
+| `map.js` | 3D people map, drawn on a canvas |
+| `questions.js` | Question of the day list |
 | `sw.js` | Offline support in the browser |
 | `android/` | Android app and build script |
 | `test/` | Automated tests |
