@@ -50,16 +50,17 @@ function setupView() {
   app.innerHTML = `<section class="gate"><h2>Remember the little things</h2>
   <p>Favourite foods, dates and what makes her happy, kept on this phone only.</p>
   <form id="setup"><label for="who">Her name or nickname</label><input id="who" required maxlength="40" autocomplete="off">
+  <label for="bday">Her birthday (optional)</label><input id="bday" type="date">
   ${passField('p1', 'Choose a passcode (8 or more characters)', 'new-password', 8)}<p class="small">Three random words are strong and easy to remember.</p>${passField('p2', 'Type it again', 'new-password')}
   <p class="err" role="alert"></p><button class="main">Create</button></form>
   <p class="small">The passcode encrypts everything. Next you will get a recovery code, in case you forget it. Without either one, the data is gone.</p>
   <div class="acts"><button id="demo" type="button">Try it with made-up data</button><button id="restore" type="button">Restore a backup</button></div></section>`;
   $('#setup').onsubmit = async e => {
-    e.preventDefault(); const f = e.target, weak = weakPass($('#p1').value);
+    e.preventDefault(); const f = e.target, weak = badBorn($('#bday').value) || weakPass($('#p1').value);
     if (weak) return f.querySelector('.err').textContent = weak;
     if ($('#p1').value !== $('#p2').value) return f.querySelector('.err').textContent = 'The passcodes don\'t match.';
-    busy(f, true); const name = $('#who').value.trim() || 'Her';
-    try { const pass = $('#p1').value; head = C.newSalt(); key = await C.makeKey(pass, head); d = C.blank(name); navigator.storage?.persist?.().catch(() => {}); enter(); await save(); codeSheet(pass, 'Save your recovery code', 'If you ever forget your passcode, this code lets you choose a new one.', 'Recovery code is on') }
+    busy(f, true); const name = $('#who').value.trim() || 'Her', born = $('#bday').value;
+    try { const pass = $('#p1').value; head = C.newSalt(); key = await C.makeKey(pass, head); d = { ...C.blank(name), born }; navigator.storage?.persist?.().catch(() => {}); enter(); await save(); codeSheet(pass, 'Save your recovery code', 'If you ever forget your passcode, this code lets you choose a new one.', 'Recovery code is on') }
     catch { f.querySelector('.err').textContent = 'This browser can\'t encrypt here. Open the app over https.'; busy(f, false) }
   };
   $('#demo').onclick = startDemo; $('#restore').onclick = pickBackup;
@@ -154,6 +155,7 @@ function editItem(list, id, title, fields, defaults) {
 }
 const edit = {
   since: () => setSince(),
+  born: () => profileSheet(),
   food: id => editItem('foods', id, 'food', [['name', 'Food or drink', 'text', 1], ['kind', 'How does she feel about it?', 'select', FOOD], ['note', 'Note', 'area']], { name: '', kind: 'Loves', note: '', had: [] }),
   thing: id => editItem('things', id, 'detail', [['text', 'What is it?', 'text', 1], ['kind', 'Type', 'select', THING], ['note', 'Note', 'area']], { text: '', kind: 'Loves', note: '' }),
   wish: id => {
@@ -173,10 +175,18 @@ const edit = {
 
 /* ---- body measurements ---- */
 const num = (v, n = 1) => String(+(+v).toFixed(n));
-function profileSheet() {
-  sheet('Her details', [['height', 'Height (cm)', 'num'], ['born', 'Date of birth', 'date', 1], ['expecting', 'Pregnant or breastfeeding', 'check']], d.body, v => change('Saved', () => { d.body = v }), null,
-    '<p class="small">Used for BMI, healthy weight and metabolic rate. The sums are for women.</p>',
-    v => !(v.height >= 100 && v.height <= 230) ? { bad: 'Height should be between 100 and 230 cm.' } : !v.born || v.born > today() || B.age(v.born, today()) > 110 ? { bad: 'Check the date of birth.' } : null);
+const badBorn = v => !v ? '' : v > today() || B.age(v, today()) > 110 ? 'Check her birthday.' : B.age(v, today()) < 13 ? 'Check the year she was born.' : '';
+function profileSheet() { // the one place for facts that several pages share
+  const was = d.born || d.dates.find(x => C.isHerBirthday(x, d.name))?.date || '';
+  sheet('About her', [['name', 'Her name or nickname', 'text', 1], ['born', 'Her birthday, with the year she was born', 'date'], ...(d.bodyOn ? [['height', 'Height (cm)', 'num'], ['expecting', 'Pregnant or breastfeeding', 'check']] : [])],
+    { name: d.name, born: was, ...d.body }, ({ name, born, ...body }) => change('Saved', () => { d.name = name; d.born = born; if (d.bodyOn) d.body = body; d = C.upgrade(d) }), null,
+    `<p class="small">Fill this in once. Your dates, reminders and wishlist use it${d.bodyOn ? ', and so do BMI, healthy weight and metabolic rate. The body sums are for women' : ''}.</p>`,
+    v => !v.name ? { bad: 'Add her name or a nickname.' } : badBorn(v.born) ? { bad: badBorn(v.born) } : v.height && !(v.height >= 100 && v.height <= 230) || Number.isNaN(v.height) ? { bad: 'Height should be between 100 and 230 cm.' } : null);
+}
+const person = () => ({ ...d.body, born: d.born });
+function aboutHer() {
+  const next = d.born && C.nextDate({ date: d.born, yearly: true }, today()), line = (k, v, more = '') => `<li><b>${k}</b><strong>${v}</strong>${more ? `<span>${more}</span>` : ''}</li>`;
+  return `<section class="about"><div class="head"><h2>About ${d.name === 'Her' ? 'her' : esc(d.name)}</h2><button data-profile>${d.born ? 'Edit' : 'Add birthday'}</button></div><ul class="stats">${line('Birthday', d.born ? fmt(d.born, { day: 'numeric', month: 'long', year: 'numeric' }) : 'Not added', d.born ? `${B.age(d.born, today())} years old. Next birthday ${when(next).toLowerCase()}` : 'Add it once and it also shows in Dates')}${d.bodyOn && d.body.height ? line('Height', `${num(d.body.height)} cm`) : ''}</ul></section>`;
 }
 function weighSheet(id) {
   const it = d.weighs.find(x => x.id === id), label = k => { const [, name, unit] = B.FIELDS.find(f => f[0] === k); return name + (unit ? ` (${unit})` : '') };
@@ -220,9 +230,9 @@ function bodyNow() { // what her cycle and recent log add to the tips, only whil
 }
 function bodyView() {
   if (!d.bodyOn) return `${seg()}<section class="gate"><h2>Ask her first</h2><p>Weight and body measurements are personal, and can be a sensitive subject. Turn this on only if she wants it. She chooses what is recorded, and can ask you to show, change or delete it at any time.</p><div class="acts"><button class="main" id="bodyon">She wants this, turn it on</button></div></section>`;
-  const p = d.body, list = B.byDate(d.weighs), m = list.length ? B.latest(list) : null, was = list.filter(x => x.weight).at(-2);
-  if (!p.height || !p.born) return `${seg()}<section class="gate"><h2>Start with her height</h2><p>Height and date of birth are needed for BMI and metabolic rate.</p><div class="acts"><button class="main" data-profile>Add her details</button></div></section>`;
-  const tools = `<div class="acts mid"><button class="main" data-weigh="">Add measurements</button><button data-profile>Her details</button></div>`;
+  const p = person(), list = B.byDate(d.weighs), m = list.length ? B.latest(list) : null, was = list.filter(x => x.weight).at(-2);
+  if (!p.height || !p.born) return `${seg()}<section class="gate"><h2>${p.born ? 'Add her height' : p.height ? 'Add her birthday' : 'Add her height and birthday'}</h2><p>${p.born ? 'Her birthday is already filled in, so height is the only thing left. ' : p.height ? 'Her height is already filled in. ' : ''}Both are needed for BMI and metabolic rate.</p><div class="acts"><button class="main" data-profile>${p.born ? 'Add height' : p.height ? 'Add birthday' : 'Add her details'}</button></div></section>`;
+  const tools = `<div class="acts mid"><button class="main" data-weigh="">Add measurements</button><button data-profile>About her</button></div>`;
   if (!m) return `${seg()}<section class="hero"><strong class="count">No entries yet</strong><p>Add her weight, and anything else her scale shows.</p>${tools}</section>`;
   const rate = B.canRate(p, m.date), y = B.age(p.born, m.date), b = m.weight && B.bmi(m.weight, p.height), [lo, hi] = B.healthyKg(p.height), gone = was ? m.weight - was.weight : 0, old = k => m.on[k] < m.date ? `. From ${fmt(m.on[k])}` : ''; // say when a value is from an earlier entry
   const stat = (name, value, note = '') => `<li><b>${name}</b><strong>${value}</strong>${note ? `<span>${note}</span>` : ''}</li>`;
@@ -241,11 +251,12 @@ function bodyView() {
 }
 
 /* ---- views ---- */
-const upcoming = () => d.dates.map(x => ({ ...x, next: C.nextDate(x, today()) })).sort((a, b) => a.next < b.next ? -1 : 1);
+const upcoming = () => C.allDates(d).map(x => ({ ...x, next: C.nextDate(x, today()) })).sort((a, b) => a.next < b.next ? -1 : 1);
 const when = iso => { const n = C.diff(today(), iso); return n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : n > 0 ? `In ${n} days` : `${plural(-n, 'day')} ago` };
 const row = (type, id, title, tag, note, side = '') => `<li><button class="row" data-edit="${type}" data-id="${esc(id)}"><b>${esc(title)}</b>${tag ? `<i class="tag t-${esc(tag.split(' ')[0].toLowerCase())}">${esc(tag)}</i>` : ''}${note ? `<span>${esc(note)}</span>` : ''}</button>${side}</li>`;
+const dateRow = (x, long) => row(x.id === 'born' ? 'born' : 'date', x.id, x.name, '', `${when(x.next)}, ${fmt(x.next, long ? { day: 'numeric', month: 'short', year: 'numeric' } : undefined)}${x.id === 'born' ? `. Turning ${B.age(x.date, x.next)}` : ''}`);
 const wishRow = w => {
-  const k = WISH[w.type], on = w.on === 'since' ? (d.since ? 'your anniversary' : '') : d.dates.find(x => x.id === w.on)?.name, gift = w.type === 'Gift', next = k.steps[+w.step + 1];
+  const k = WISH[w.type], on = w.on === 'since' ? (d.since ? 'your anniversary' : '') : C.allDates(d).find(x => x.id === w.on)?.name, gift = w.type === 'Gift', next = k.steps[+w.step + 1];
   const note = [gift && w.detail, gift && w.price, on && `For ${on}`, w.said && `Mentioned ${fmt(w.said)}`, w.note].filter(Boolean).join(' · ');
   return `<li class="wish">${G.icon(k.icon)}${row('wish', w.id, w.text, k.steps[w.step], note, next ? `<button class="had" data-step="${esc(w.id)}" aria-label="Mark ${esc(w.text)} as ${next.toLowerCase()}">${next}?</button>` : '').slice(4)}`;
 };
@@ -312,7 +323,7 @@ function hormoneSheet() {
 }
 function addSheet() {
   const el = sheet('Add something sweet', [], {}, () => {}, null, `<div class="adds">${[['food', 'Food', 'sweet'], ['thing', 'Detail', 'own'], ['wish', 'Wish', 'gift'], ['date', 'Date', 'happy'], ...(d.cycleOn ? [['day', 'How she feels', 'calm']] : []), ...(d.bodyOn ? [['body', 'Body', 'energised']] : [])].map(([k, t, i]) => `<button type="button" data-new="${k}">${G.icon(i)}${t}</button>`).join('')}</div>`);
-  el.querySelectorAll('[data-new]').forEach(b => b.onclick = () => { el.close(); b.dataset.new === 'day' ? daySheet(today()) : b.dataset.new === 'body' ? (enter('body'), d.body.height && d.body.born ? weighSheet() : profileSheet()) : edit[b.dataset.new]() });
+  el.querySelectorAll('[data-new]').forEach(b => b.onclick = () => { el.close(); b.dataset.new === 'day' ? daySheet(today()) : b.dataset.new === 'body' ? (enter('body'), d.body.height && d.born ? weighSheet() : profileSheet()) : edit[b.dataset.new]() });
 }
 function guess(s) {
   if (!s.last) return 'Log the first period to see estimates.';
@@ -348,7 +359,7 @@ async function reminders() {
 const V = {
   today() {
     const s = C.cycleStats(d.periods, today()), n = upcoming().find(x => x.next >= today());
-    const up = [...upcoming().filter(x => x.next >= today()).map(x => [x.next, row('date', x.id, x.name, '', `${when(x.next)}, ${fmt(x.next)}`)]), ...ahead().slice(0, 2).map(m => [m.date, milestoneRow(m)])].sort((a, b) => a[0] < b[0] ? -1 : 1);
+    const up = [...upcoming().filter(x => x.next >= today()).map(x => [x.next, dateRow(x)]), ...ahead().slice(0, 2).map(m => [m.date, milestoneRow(m)])].sort((a, b) => a[0] < b[0] ? -1 : 1);
     const cyc = d.cycleOn && s.last && s.day <= 90, loves = d.foods.filter(f => f.kind === 'Loves').sort((a, b) => (a.had.at(-1) || '') < (b.had.at(-1) || '') ? -1 : 1)[0];
     const no = d.foods.filter(f => f.kind === 'Allergy'), open = d.wishes.filter(w => w.step === '0'), gift = open.find(w => w.type === 'Gift'), out = open.find(w => w.type !== 'Gift'), occ = C.giftFor(d, today());
     return `<section class="hero">${d.since ? heart() : cyc ? orb(s) + `<p>${guess(s)}</p>` : n ? `<strong class="count">${when(n.next)}</strong><p>${esc(n.name)}, ${fmt(n.next)}</p>` : `<strong class="count">Start with one thing</strong><p>Add a food she loves or a date to remember.</p>`}${d.since ? '' : '<div class="acts mid"><button data-add="since">Count our days together</button></div>'}</section>
@@ -378,7 +389,7 @@ const V = {
   food() { return listView('foods', FOOD, x => x.name, 'food', 'What does she love to eat? Add the first one.',
     x => { const had = x.had.includes(today()); return ['Avoid', 'Allergy'].includes(x.kind) ? '' : `<button class="had" data-had="${esc(x.id)}" aria-pressed="${had}">${had ? 'Had today' : 'Ate today'}</button>` },
     x => [x.note, x.had.length ? `Last had ${fmt(x.had.at(-1))}` : ''].filter(Boolean).join(' · ')) },
-  loves() { return listView('things', THING, x => x.text, 'thing', 'Add something she mentioned, so you remember it later.', () => '', x => x.note) },
+  loves() { return seg() + aboutHer() + listView('things', THING, x => x.text, 'thing', 'Add something she mentioned, so you remember it later.', () => '', x => x.note) },
   body: bodyView,
   wish() {
     const r = d.wishes.filter(w => (kind === 'All' || w.type === kind) && [w.text, w.detail, w.note].join(' ').toLowerCase().includes(q.toLowerCase())), open = r.filter(w => w.step !== '2'), done = r.filter(w => w.step === '2');
@@ -387,16 +398,16 @@ const V = {
     ${done.length ? `<section><h2>Made happen</h2><ul>${done.map(wishRow).join('')}</ul></section>` : ''}`;
   },
   dates() {
-    const all = upcoming(), next = all.filter(x => x.next >= today()), past = all.filter(x => x.next < today()).reverse(), li = x => row('date', x.id, x.name, '', `${when(x.next)}, ${fmt(x.next, { day: 'numeric', month: 'short', year: 'numeric' })}`);
+    const all = upcoming(), next = all.filter(x => x.next >= today()), past = all.filter(x => x.next < today()).reverse(), li = x => dateRow(x, true);
     return `<section><div class="head"><h2>Together</h2><button data-add="since">${d.since ? 'Change start' : 'Set start date'}</button></div>${d.since ? `<ul>${ahead().slice(0, 4).map(milestoneRow).join('')}</ul>` : empty('Set the day you got together to see 1 month, 100 days, 1 year and more.')}
     <div class="acts">${d.since ? '<button id="allm">All milestones to 100 years</button>' : ''}<button class="main" id="remind">Add reminders to my calendar</button></div><p class="small">Saves a file with your milestones for the next two years, your anniversary every year after that, and the dates below. It holds no cycle, food or wishlist details. Add it again after you change a date.</p></section>
-    <section><div class="head"><h2>Dates</h2><button class="main" data-add="date">Add</button></div><ul>${next.map(li).join('')}</ul>${next.length ? '' : empty('Add her birthday or a trip.')}</section>${past.length ? `<section><h2>Past</h2><ul>${past.map(li).join('')}</ul></section>` : ''}`;
+    <section><div class="head"><h2>Dates</h2><button class="main" data-add="date">Add</button></div><ul>${next.map(li).join('')}</ul>${next.length ? '' : empty('Add a trip, a concert or anything to look forward to.')}${d.born ? '' : '<div class="acts"><button data-add="born">Add her birthday</button></div>'}</section>${past.length ? `<section><h2>Past</h2><ul>${past.map(li).join('')}</ul></section>` : ''}`;
   }
 };
 const seg = () => `<div class="seg">${[['food', 'Food'], ['loves', 'Details'], ['wish', 'Wishlist'], ['body', 'Body']].map(([k, t]) => `<button data-tab="${k}" aria-pressed="${tab === k}">${t}</button>`).join('')}</div>`;
 const search = () => `<input id="q" type="search" placeholder="Search" aria-label="Search" value="${esc(q)}">`;
 function listView(list, kinds, name, type, none, side, note) {
-  return `${seg()}<section><div class="head">${search()}<button class="main" data-add="${type}">Add</button></div>
+  return `${type === 'thing' ? '' : seg()}<section><div class="head">${search()}<button class="main" data-add="${type}">Add</button></div>
   <div class="chips">${['All', ...kinds].map(k => `<button data-kind="${k}" aria-pressed="${k === kind}">${k}</button>`).join('')}</div><ul id="list">${rows()}</ul></section>`;
   function rows() {
     const r = d[list].filter(x => (kind === 'All' || x.kind === kind) && (name(x) + ' ' + x.note).toLowerCase().includes(q.toLowerCase()));
@@ -470,10 +481,10 @@ function daySheet(day) {
 
 /* ---- settings and backup ---- */
 function settings() {
-  const el = sheet('Settings', [['name', 'Her name or nickname', 'text', 1], ['cycleOn', 'Cycle tracking (she knows and agrees)', 'check'], ['fertileOn', 'Show fertile days and chance of pregnancy (she agrees)', 'check'], ['bodyOn', 'Body measurements (she wants this)', 'check']], d,
+  const el = sheet('Settings', [['cycleOn', 'Cycle tracking (she knows and agrees)', 'check'], ['fertileOn', 'Show fertile days and chance of pregnancy (she agrees)', 'check'], ['bodyOn', 'Body measurements (she wants this)', 'check']], d,
     v => change('Saved', () => Object.assign(d, v)), null,
-    `<div class="acts"><button type="button" data-s="lock">${document.documentElement.dataset.demo ? 'Reset the demo' : isDemo ? 'Leave the demo' : 'Lock now'}</button>${isDemo ? '' : '<button type="button" data-s="backup">Save a backup</button><button type="button" data-s="restore">Restore a backup</button><button type="button" data-s="pass">Change passcode</button><button type="button" data-s="code">' + (head?.rec ? 'New recovery code' : 'Set up recovery code') + '</button><button type="button" class="bad" data-s="cyc">Delete cycle data</button><button type="button" class="bad" data-s="bod">Delete body data</button><button type="button" class="bad" data-s="wipe">Erase everything</button>'}</div>`);
-  const go = { lock: () => queue.then(lock), backup, restore: pickBackup, pass: changePass, code: setCode,
+    `<div class="acts"><button type="button" data-s="about">Name, birthday and details</button><button type="button" data-s="lock">${document.documentElement.dataset.demo ? 'Reset the demo' : isDemo ? 'Leave the demo' : 'Lock now'}</button>${isDemo ? '' : '<button type="button" data-s="backup">Save a backup</button><button type="button" data-s="restore">Restore a backup</button><button type="button" data-s="pass">Change passcode</button><button type="button" data-s="code">' + (head?.rec ? 'New recovery code' : 'Set up recovery code') + '</button><button type="button" class="bad" data-s="cyc">Delete cycle data</button><button type="button" class="bad" data-s="bod">Delete body data</button><button type="button" class="bad" data-s="wipe">Erase everything</button>'}</div>`);
+  const go = { about: profileSheet, lock: () => queue.then(lock), backup, restore: pickBackup, pass: changePass, code: setCode,
     bod: () => change('Body data deleted', () => { const x = C.blank(''); d.body = x.body; d.weighs = []; d.bodyOn = false }),
     cyc: () => change('Cycle data deleted', () => { d.periods = []; d.notes = {}; d.logs = {}; d.customs = []; d.cycleOn = d.fertileOn = false }),
     wipe: eraseAll };

@@ -16,7 +16,7 @@ Everything is encrypted and stays on your phone. There is no account, no server 
 
 - **Food and favourites:** foods they love, avoid or are allergic to, plus likes, dislikes and sizes
 - **Wishlist:** gifts, places to go and things to do together
-- **Dates:** days together, milestones and anniversaries, with reminders you can add to your phone's calendar
+- **Dates:** birthday, days together, milestones and anniversaries, with reminders you can add to your phone's calendar
 - **Cycle tracking (optional):** period history, estimated phases, common feelings in each phase and an estimated chance of pregnancy
 - **Body measurements (optional):** weight, BMI, body fat and more, with trends and suggestions
 - **Backups:** save an encrypted file and restore it on another phone

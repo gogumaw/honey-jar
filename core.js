@@ -162,7 +162,7 @@ export function calendar(data, today, now = new Date()) {
   const events = [
     ...(data.since ? [ev('anniversary', later(), 'Our anniversary', data.since.endsWith('02-29') ? 'feb' : true)] : []),
     ...(data.since ? milestones(data.since, addMonths(today, 24)).filter(m => m.date >= today).map(m => ev('m-' + m.label.replaceAll(' ', '-'), m.date, `${m.label} together`)) : []),
-    ...data.dates.map(x => ({ ...x, next: nextDate(x, today) })).filter(x => x.next >= today).map(x => ev('d-' + x.id, x.next, x.name, x.yearly))];
+    ...allDates(data).map(x => ({ ...x, next: nextDate(x, today) })).filter(x => x.next >= today).map(x => ev('d-' + x.id, x.next, x.name, x.yearly))];
   return { count: events.length, text: ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Honey Jar//EN', ...events.flat(), 'END:VCALENDAR'].map(fold).join('\r\n') + '\r\n' };
 }
 
@@ -219,18 +219,28 @@ export function readCode(text) { // the tidy form that was shown, or '' if it wa
   return s.length === 24 && [...s].every(c => ABC.includes(c)) && check(s.slice(0, 23)) === s[23] ? s.match(/.{4}/g).join('-') : '';
 }
 
-export const blank = name => ({ v: 1, name, since: '', cycleOn: false, fertileOn: false, periods: [], notes: {}, logs: {}, customs: [], foods: [], things: [], wishes: [], dates: [], bodyOn: false, body: { height: '', born: '', expecting: false }, weighs: [] });
+export const blank = name => ({ v: 1, name, since: '', born: '', cycleOn: false, fertileOn: false, periods: [], notes: {}, logs: {}, customs: [], foods: [], things: [], wishes: [], dates: [], bodyOn: false, body: { height: '', expecting: false }, weighs: [] });
 // Fill in anything an older version did not save, and move old gift ideas into the wishlist.
-export function upgrade(d) {
-  const out = { ...blank(d.name), ...d }, old = out.things.filter(x => x.kind === 'Gift ideas');
-  if (!old.length) return out;
-  return { ...out, things: out.things.filter(x => x.kind !== 'Gift ideas'),
-    wishes: [...out.wishes, ...old.map(x => ({ id: x.id, type: 'Gift', text: x.text, detail: '', price: '', step: '0', on: '', said: '', note: x.note || '' }))] };
+// Her birthday is saved once, as `born`. Dates, reminders, the wishlist and body results all read it from there.
+export const bornName = name => !name || name === 'Her' ? 'Her birthday' : `${name}'s birthday`;
+export const allDates = d => d.born ? [{ id: 'born', name: bornName(d.name), date: d.born, yearly: true }, ...d.dates] : d.dates;
+export function isHerBirthday(x, name) { // "Birthday", "Her birthday" or "Mia's birthday", but not "Mum's birthday"
+  const t = s => String(s).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ''), n = t(name);
+  return !!x.yearly && ['', 'her', 'my girlfriends', 'my gfs', 'my wifes', 'my partners', n, n + 's'].some(w => ['birthday', 'bday', 'birthdate', 'dateofbirth'].some(b => t(x.name) === t(w) + b));
 }
-// The next occasion to prepare a gift for, within 60 days, with the gifts saved for it.
+export function upgrade(d, year = new Date().getFullYear()) {
+  const { born: old = '', ...body } = d.body || {}, out = { ...blank(d.name), ...d, body: { ...blank('').body, ...body } }, gifts = out.things.filter(x => x.kind === 'Gift ideas');
+  if (gifts.length) Object.assign(out, { things: out.things.filter(x => x.kind !== 'Gift ideas'),
+    wishes: [...out.wishes, ...gifts.map(x => ({ id: x.id, type: 'Gift', text: x.text, detail: '', price: '', step: '0', on: '', said: '', note: x.note || '' }))] });
+  const hers = out.dates.filter(x => isHerBirthday(x, d.name)), years = hers.filter(x => year - x.date.slice(0, 4) >= 13); // a recent year is only the date it was added
+  out.born = d.born || old || (years.length === 1 ? years[0].date : '');
+  const same = new Set(out.born ? hers.filter(x => x.date.slice(5) === out.born.slice(5)).map(x => x.id) : []);
+  if (same.size) Object.assign(out, { dates: out.dates.filter(x => !same.has(x.id)), wishes: out.wishes.map(w => same.has(w.on) ? { ...w, on: 'born' } : w) });
+  return out;
+}
 export function giftFor(d, today) {
-  const gifts = d.wishes.filter(w => w.type === 'Gift' && w.step !== '2'), known = new Set(['since', ...d.dates.map(x => x.id)]);
-  const list = d.dates.map(x => ({ id: x.id, name: x.name, date: nextDate(x, today) }));
+  const gifts = d.wishes.filter(w => w.type === 'Gift' && w.step !== '2'), known = new Set(['since', ...allDates(d).map(x => x.id)]);
+  const list = allDates(d).map(x => ({ id: x.id, name: x.name, date: nextDate(x, today) }));
   if (d.since) { const date = nextDate({ date: d.since, yearly: true }, today); if (date > d.since) list.push({ id: 'since', name: 'Your anniversary', date }) }
   return list.filter(x => x.date >= today && diff(today, x.date) <= 60).sort((a, b) => a.date < b.date ? -1 : 1).map(x => {
     const usual = x.id === 'since' || /birthday|anniversary|valentine|christmas/i.test(x.name);
@@ -240,12 +250,12 @@ export function giftFor(d, today) {
 }
 export function demo(today) {
   const ago = n => addDays(today, -n), y = +today.slice(0, 4);
-  return { v: 1, name: 'Mia', since: ago(167), cycleOn: true, fertileOn: true,
+  return { v: 1, name: 'Mia', since: ago(167), born: `${y - 25}${addDays(today, 23).slice(4)}`, cycleOn: true, fertileOn: true,
     periods: [[95, 91], [67, 62], [38, 34], [10, 6]].map(([s, e], i) => ({ id: 'p' + i, s: ago(s), e: ago(e) })),
     notes: { [ago(10)]: 'Cramps. Hot water bottle and ginger tea helped.' },
     logs: { [ago(67)]: { cramps: 2, sweet: 1, tired: 2 }, [ago(57)]: { energised: 2, happy: 2 }, [ago(38)]: { cramps: 3, chocolate: 1, headache: 1 },
       [ago(28)]: { happy: 2, salty: 1 }, [ago(16)]: { irritable: 1, chocolate: 1, sore: 2 }, [ago(10)]: { cramps: 3, tired: 2, chocolate: 1 }, [ago(9)]: { cramps: 2, sad: 1 }, [today]: { calm: 1 } },
-    customs: [], bodyOn: true, body: { height: 162, born: `${y - 25}${addDays(today, 23).slice(4)}`, expecting: false },
+    customs: [], bodyOn: true, body: { height: 162, expecting: false },
     weighs: [[84, 57.4, 29.8, 38, 47.6], [63, 57, 29.5, 38, 47.9], [42, 56.7, 29, 38.2, 48.3], [21, 56.9, 29.1, 38.2, 48.2], [2, 56.3, 28.6, 38.2, 48.6]].map(([n, weight, fat, muscle, water], i) => ({ id: 'b' + i, date: ago(n), weight, fat, muscle, water, visceral: 3, bone: 2.1, bmr: 1240, metAge: 24, physique: 5, note: '' })),
     foods: [
       { id: 'f1', name: 'Laksa', kind: 'Loves', note: 'Extra tofu, less spicy', had: [ago(3)] },
@@ -259,12 +269,11 @@ export function demo(today) {
       { id: 't3', kind: 'Dislikes', text: 'Loud restaurants', note: '' },
       { id: 't5', kind: 'Sizes', text: 'Ring size 12', note: 'Shoes EU 37' }],
     wishes: [
-      { id: 'w1', type: 'Gift', text: 'Film camera', detail: 'Black, 35mm', price: 'RM 350', step: '0', on: 'd1', said: ago(20), note: 'Stopped at the shop window twice' },
-      { id: 'w2', type: 'Gift', text: 'Silver bracelet', detail: 'Thin chain', price: 'RM 120', step: '1', on: 'd1', said: ago(41), note: '' },
+      { id: 'w1', type: 'Gift', text: 'Film camera', detail: 'Black, 35mm', price: 'RM 350', step: '0', on: 'born', said: ago(20), note: 'Stopped at the shop window twice' },
+      { id: 'w2', type: 'Gift', text: 'Silver bracelet', detail: 'Thin chain', price: 'RM 120', step: '1', on: 'born', said: ago(41), note: '' },
       { id: 'w3', type: 'Place', text: 'Cameron Highlands', detail: '', price: '', step: '0', on: '', said: ago(8), note: 'Wants to pick strawberries' },
       { id: 'w4', type: 'To do', text: 'Pottery class', detail: '', price: '', step: '1', on: '', said: ago(30), note: '' },
       { id: 'w5', type: 'Place', text: 'Night market', detail: '', price: '', step: '2', on: '', said: ago(60), note: '' }],
     dates: [
-      { id: 'd1', name: "Mia's birthday", date: `${y - 25}${addDays(today, 23).slice(4)}`, yearly: true },
       { id: 'd3', name: 'Concert night', date: addDays(today, 9), yearly: false }] };
 }
