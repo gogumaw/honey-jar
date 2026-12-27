@@ -22,7 +22,16 @@ export function noLoops(people) {
   for (const p of people) { const seen = new Set([p.id]); for (let at = p.via; at; at = by.get(at).via) if (seen.has(at) || !by.has(at)) { p.via = ''; break } else seen.add(at) }
   return people;
 }
+export const LINK = ['Couple', 'Family', 'Friends', 'Work', 'Exes', 'Other'];
+export function goodLinks(links, people) { // both people must exist, and each pair is linked once
+  const ids = new Set(people.map(p => p.id)), pairs = new Set();
+  return links.filter(l => { const k = [l.a, l.b].sort().join(' '); return l.a !== l.b && ids.has(l.a) && ids.has(l.b) && !pairs.has(k) && pairs.add(k) });
+}
 export function clean(raw) {
+  const n = tidy(raw); // links need the finished list of people
+  return { ...n, links: goodLinks(list(raw.links, x => ({ id: x.id, a: text(x.a, 60), b: text(x.b, 60), kind: oneOf(x.kind, LINK, 'Other'), note: text(x.note) })), n.people) };
+}
+function tidy(raw) {
   if (!isObj(raw) || typeof raw.name !== 'string') throw new Error('Not Honey Jar data');
   const d = upgrade({ ...raw, things: objs(raw.things), wishes: objs(raw.wishes), dates: objs(raw.dates).filter(x => iso(x.date)), body: isObj(raw.body) ? raw.body : {}, born: iso(raw.born) }), b = isObj(d.body) ? d.body : {};
   return { v: 1, name: text(d.name, 40) || 'Her', since: iso(d.since), born: iso(d.born), cycleOn: d.cycleOn === true, fertileOn: d.fertileOn === true, bodyOn: d.bodyOn === true,
@@ -34,8 +43,8 @@ export function clean(raw) {
     things: list(d.things, x => ({ id: x.id, kind: oneOf(x.kind, ['Loves', 'Dislikes', 'Sizes', 'Other'], 'Other'), text: text(x.text) || 'Unnamed', note: text(x.note, 2000) })),
     wishes: list(d.wishes, x => ({ id: x.id, type: oneOf(x.type, ['Gift', 'Place', 'To do'], 'Gift'), text: text(x.text) || 'Unnamed', detail: text(x.detail), price: text(x.price), step: oneOf(x.step, ['0', '1', '2'], '0'), on: idOk(x.on) ? x.on : '', said: iso(x.said), note: text(x.note, 2000) })),
     dates: list(d.dates, x => iso(x.date) && { id: x.id, name: text(x.name) || 'Unnamed', date: x.date, yearly: x.yearly === true && x.hers !== true, ...(x.hers === true ? { hers: true, note: text(x.note, 2000), how: text(x.how, 2000), asked: x.asked === true } : {}) }),
-    people: noLoops(list(d.people, x => ({ id: x.id, name: text(x.name, 80) || 'Unnamed', group: oneOf(x.group, PEOPLE, 'Other'), rel: text(x.rel), via: idOk(x.via) ? x.via : '', born: iso(x.born), note: text(x.note, 2000) }))),
-    care: list(d.care, x => ({ id: x.id, when: oneOf(x.when, WHEN, 'Any time'), kind: oneOf(x.kind, ['Helps', 'Avoid'], 'Avoid'), text: text(x.text) || 'Unnamed' })),
+    people: noLoops(list(d.people, x => ({ id: x.id, name: text(x.name, 80) || 'Unnamed', group: text(x.group, 24).trim() || 'Other', rel: text(x.rel), via: idOk(x.via) ? x.via : '', born: iso(x.born), note: text(x.note, 2000) }))),
+    links: [], care: list(d.care, x => ({ id: x.id, when: oneOf(x.when, WHEN, 'Any time'), kind: oneOf(x.kind, ['Helps', 'Avoid'], 'Avoid'), text: text(x.text) || 'Unnamed' })),
     orders: list(d.orders, x => ({ id: x.id, kind: oneOf(x.kind, ORDER, 'Other'), place: text(x.place), text: text(x.text) || 'Unnamed', note: text(x.note, 2000) })),
     answers: list(d.answers, x => ({ id: x.id, q: text(x.q) || 'Unnamed', text: text(x.text, 2000), date: iso(x.date) || '2000-01-01' })),
     moments: list(d.moments, x => iso(x.date) && { id: x.id, date: x.date, text: text(x.text, 2000) || 'Unnamed' }),

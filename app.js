@@ -3,7 +3,7 @@ import * as G from './visuals.js';
 import * as B from './body.js';
 import * as M from './map.js';
 import { QUESTIONS, KINDS } from './questions.js';
-import { clean, weakPass, noLoops, PEOPLE, ORDER, WHEN } from './clean.js';
+import { clean, weakPass, noLoops, LINK, PEOPLE, ORDER, WHEN } from './clean.js';
 const STORE = 'little-things', $ = s => document.querySelector(s), app = $('#app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const uid = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), x => x.toString(16).padStart(2, '0')).join('');
@@ -186,11 +186,13 @@ function more() { // forms for the newer lists; `edit` gathers them
     person: id => {
       const it = d.people.find(x => x.id === id), below = new Set([id]); // someone can't be known through a person they introduced
       for (let grew = !!it; grew;) { grew = false; for (const p of d.people) if (below.has(p.via) && !below.has(p.id)) { below.add(p.id); grew = true } }
-      sheet(it ? 'Edit person' : 'Add someone', [['name', 'Name', 'text', 1], ['rel', 'Who are they to her?', 'text'], ['group', 'Group', 'select', PEOPLE], ['via', 'Known through', 'select', [['', 'Her directly'], ...d.people.filter(p => !below.has(p.id)).map(p => [p.id, p.name])]], ['born', 'Birthday (any year is fine)', 'date'], ['note', 'Good to know', 'area']],
-        it || { name: '', rel: '', group: 'Family', via: '', born: '', note: '' }, v => change(it ? 'Saved' : 'Added', () => {
-          const p = { ...v, id: it ? id : uid() }; d.people = noLoops(it ? d.people.map(x => x.id === id ? p : x) : [...d.people, p]); picked = p.id; d = C.sameBirthday(d, p);
-        }), it && (() => change('Deleted', () => { picked = ''; d.people = d.people.filter(x => x.id !== id).map(x => x.via === id ? { ...x, via: it.via } : x) })), '<p class="small">Keep it kind: only things she would be happy for you to remember.</p>');
+      const el = sheet(it ? 'Edit person' : 'Add someone', [['name', 'Name', 'text', 1], ['rel', 'Who are they to her?', 'text'], ['group', 'Group', 'select', [...new Set([...PEOPLE, ...d.people.map(p => p.group)]), ['+', 'New group…']]], ['fresh', 'Name of the new group', 'text'], ['via', 'Known through', 'select', [['', 'Her directly'], ...d.people.filter(p => !below.has(p.id)).map(p => [p.id, p.name])]], ['born', 'Birthday (any year is fine)', 'date'], ['note', 'Good to know', 'area']],
+        it || { name: '', rel: '', group: picked.startsWith('g:') ? picked.slice(2) : d.people.find(p => p.id === picked)?.group || 'Family', via: '', born: '', note: '' }, ({ fresh, ...v }) => change(it ? 'Saved' : 'Added', () => {
+          const p = { ...v, group: v.group === '+' ? fresh.slice(0, 24).trim() || 'Other' : v.group, id: it ? id : uid() }; d.people = noLoops(it ? d.people.map(x => x.id === id ? p : x) : [...d.people, p]); picked = p.id; d = C.sameBirthday(d, p);
+        }), it && (() => change('Deleted', () => { picked = ''; d.links = d.links.filter(l => l.a !== id && l.b !== id); d.people = d.people.filter(x => x.id !== id).map(x => x.via === id ? { ...x, via: it.via } : x) })), '<p class="small">Keep it kind: only things she would be happy for you to remember.</p>');
+      const pick = el.querySelector('#s-group'), own = el.querySelector('#s-fresh'), fit = () => { own.hidden = own.previousElementSibling.hidden = own.required = false; if (pick.value !== '+') own.hidden = own.previousElementSibling.hidden = true; else { own.required = true; own.focus() } }; pick.onchange = fit; fit();
     },
+    circle: circleSheet,
     care: id => editItem('care', id, 'support note', [['when', 'When?', 'select', WHEN.map(w => [w, whenShe(w)])], ['kind', 'Does it help?', 'select', [['Helps', 'It helps'], ['Avoid', 'It makes things worse']]], ['text', 'What is it?', 'text', 1]], { when: tab === 'care' && CARE[kind] ? kind : 'Any time', kind: 'Helps', text: '' }),
     order: id => editItem('orders', id, 'order', [['place', 'Shop or kind of place', 'text', 1], ['text', 'What does she order?', 'text', 1], ['kind', 'Type', 'select', ORDER], ['note', 'Note', 'area']], { place: '', text: '', kind: 'Drink', note: '' }),
     moment: id => editItem('moments', id, 'moment', [['text', 'What happened?', 'area'], ['date', 'When', 'date', 1]], { text: '', date: today() }),
@@ -218,14 +220,16 @@ function forToday() { // the small cards on Today
 }
 const V2 = {
   people() {
-    const list = PEOPLE.map(k => [k, d.people.filter(p => p.group === k)]).filter(x => x[1].length), via = p => d.people.find(x => x.id === p.via)?.name;
     if (!d.people.length) return `${seg()}<section class="gate"><h2>Who matters to her?</h2><p>Add her family, friends and pets, and see them around her as a 3D map. Next time she mentions someone, you will know who it is.</p><div class="acts"><button class="main" data-add="person">Add the first person</button></div></section>`;
-    return `${seg()}<section><div class="head"><h2>Her people</h2><button class="main" data-add="person">Add</button></div>
-    <div class="stage" id="stage"><canvas id="map" role="img" aria-label="A 3D map of ${plural(d.people.length, 'person').replace('persons', 'people')} around ${esc(d.name)}. The same people are listed below."></canvas>
-    <div class="mapkey">${list.map(([k]) => `<span><i class="g-${k.toLowerCase()}"></i>${k}</span>`).join('')}</div>
-    <div class="mapbtns"><button data-zoom=".8" aria-label="Zoom in">+</button><button data-zoom="1.25" aria-label="Zoom out">−</button><button id="full">Full screen</button></div><div id="pcard" aria-live="polite" hidden></div></div>
-    <p class="small">Drag to turn, pinch to zoom, and tap someone to fly to them.</p></section>
-    ${list.map(([k, l]) => `<section><h2>${k}</h2><ul>${l.map(p => row('person', p.id, p.name, '', [p.rel, p.via && via(p) && `Through ${via(p)}`, p.born && `🎂 ${fmt(p.born)}`, p.note].filter(Boolean).join(' · '))).join('')}</ul></section>`).join('')}`;
+    const groups = M.groupsOf(d.people), many = d.people.length > M.FOLD, via = p => d.people.find(x => x.id === p.via)?.name;
+    return `${seg()}<section><div class="head"><h2>Her people</h2><button data-add="circle">New group</button><button class="main" data-add="person">Add</button></div>
+    ${d.people.length > 5 ? `<div class="head find"><input id="who2" type="search" placeholder="Find someone" aria-label="Find someone" autocomplete="off"></div><div class="chips" id="found" hidden></div>` : ''}
+    <div class="phases circles" id="circles"><button data-circle="" aria-pressed="true">Everyone</button>${groups.map(g => `<button data-circle="${esc(g.name)}" aria-pressed="false"><i class="g${g.colour}"></i>${esc(g.name)} ${g.count}</button>`).join('')}</div>
+    <div class="stage" id="stage"><canvas id="map" role="img" aria-label="A 3D map of ${d.people.length === 1 ? '1 person' : `${d.people.length} people`} around ${esc(d.name)}. The same people are listed below."></canvas>
+    <div class="mapbtns"><button id="mapback" hidden>Back</button><button data-zoom=".8" aria-label="Zoom in">+</button><button data-zoom="1.25" aria-label="Zoom out">−</button><button id="full">Full screen</button></div><div id="pcard" aria-live="polite" hidden></div></div>
+    <p class="small">Drag to turn, pinch to zoom, and tap someone to fly to them. ${many ? 'Tap a planet to open that group. ' : ''}Hearts join couples, and dotted lines join people who know each other.</p>
+    ${isDemo ? `<div class="acts"><button data-crowd>${d.people.some(p => p.id === 'z0') ? 'Remove the crowd' : 'Try it with 150 people'}</button></div>` : ''}</section>
+    <section><h2>List</h2>${groups.map(g => `<details${many ? '' : ' open'}><summary><i class="g${g.colour}"></i>${esc(g.name)} <span>${g.count}</span></summary><div class="acts"><button data-edit="circle" data-id="${esc(g.name)}">Edit group</button></div><ul>${d.people.filter(p => p.group === g.name).map(p => row('person', p.id, p.name, '', [p.rel, p.via && via(p) && `Through ${via(p)}`, ...linksOf(p.id).map(l => sayLink(l, p.id)), p.born && `🎂 ${fmt(p.born)}`, p.note].filter(Boolean).join(' · '))).join('')}</ul></details>`).join('')}</section>`;
   },
   care() {
     const all = WHEN.filter(w => (kind === 'All' || kind === w) && d.care.some(x => x.when === w));
@@ -246,15 +250,36 @@ const V2 = {
     return `${seg()}<section><div class="head"><h2>Little moments</h2><button class="main" data-add="moment">Add</button></div><ul>${l.map(m => row('moment', m.id, m.text, '', fmt(m.date, { day: 'numeric', month: 'long', year: 'numeric' }))).join('')}</ul>${l.length ? '' : empty('One line about something sweet or funny. It comes back on Today a month, six months and a year later.')}</section>`;
   }
 };
+const LINKS = { Couple: ['Couple', '❤️ Together with'], Family: ['Family', 'Family of'], Friends: ['Friends', 'Friends with'], Work: ['Work or study together', 'Works or studies with'], Exes: ['Used to date', 'Used to date'], Other: ['Know each other', 'Knows'] };
+const nameOf = id => d.people.find(x => x.id === id)?.name || '', linksOf = id => d.links.filter(l => l.a === id || l.b === id);
+const sayLink = (l, from) => `${LINKS[l.kind][1]} ${nameOf(l.a === from ? l.b : l.a)}`;
+function linkSheet(from, id) { // how two people know each other
+  const it = d.links.find(l => l.id === id), others = d.people.filter(p => p.id !== from).sort((a, b) => a.name.localeCompare(b.name));
+  if (!it && !others.length) return toast('Add another person first.');
+  sheet(it ? `${nameOf(it.a)} and ${nameOf(it.b)}` : `Who does ${nameOf(from)} know?`, [...(it ? [] : [['to', 'Person', 'select', others.map(p => [p.id, `${p.name} (${p.group})`])]]), ['kind', 'How do they know each other?', 'select', LINK.map(k => [k, LINKS[k][0]])], ['note', 'Good to know', 'text']], it || { kind: 'Couple', note: '' },
+    ({ to, kind, note }) => change('Saved', () => {
+      const old = it ? it.id : d.links.find(l => [l.a, l.b].includes(from) && [l.a, l.b].includes(to))?.id;
+      d.links = old ? d.links.map(l => l.id === old ? { ...l, kind, note } : l) : [...d.links, { id: uid(), a: from, b: to, kind, note }]; picked = from;
+    }), it && (() => change('Connection removed', () => { d.links = d.links.filter(l => l.id !== it.id) })));
+}
+function circleSheet(name) { // name a group and tick who belongs in it
+  const old = d.people.some(p => p.group === name) ? name : '', list = [...d.people].sort((a, b) => (b.group === old) - (a.group === old) || a.name.localeCompare(b.name));
+  sheet(old ? 'Edit group' : 'New group', [['circle', 'Group name', 'text', 1], ['h', 'Who is in it?', 'head'], ...list.map((p, i) => ['m' + i, `${esc(p.name)} <small>${esc(p.group)}</small>`, 'check'])], { circle: old, ...Object.fromEntries(list.map((p, i) => ['m' + i, !!old && p.group === old])) },
+    v => change('Saved', () => { const to = v.circle.slice(0, 24).trim(), on = new Map(list.map((p, i) => [p.id, v['m' + i]])); d.people = d.people.map(p => on.get(p.id) ? { ...p, group: to } : old && p.group === old ? { ...p, group: 'Other' } : p); picked = 'g:' + to }), null,
+    `<p class="small">For example University or Climbing gym. Each person is in one group${old ? ', and anyone you untick moves to Other' : ''}.</p>`, v => !v.circle.trim() ? { bad: 'Give the group a name.' } : !list.some((p, i) => v['m' + i]) ? { bad: 'Tick at least one person.' } : null);
+}
 function startMap() {
   map?.stop(); map = null; const c = $('#map'); if (!c) return;
-  if (!d.people.some(p => p.id === picked)) picked = '';
-  map = M.start(c, d.people, d.name, { picked, intro: !mapSeen, calm: matchMedia('(prefers-reduced-motion:reduce)').matches, onPick: showPerson }); mapSeen = true; showPerson(picked);
+  if (!d.people.some(p => p.id === picked || 'g:' + p.group === picked)) picked = '';
+  map = M.start(c, d.people, d.links, d.name, { picked, intro: !mapSeen, calm: matchMedia('(prefers-reduced-motion:reduce)').matches, busy: () => $('#sheet').open, onPick: showPerson }); mapSeen = true;
 }
-function showPerson(id) {
-  picked = id; const el = $('#pcard'), p = d?.people.find(x => x.id === id); if (!el) return; el.hidden = !p; if (!p) return;
-  const via = d.people.find(x => x.id === p.via), next = p.born && C.nextDate({ date: p.born, yearly: true }, today());
-  el.innerHTML = `<div><b>${esc(p.name)}</b><span>${esc([p.rel || p.group, via && `Through ${via.name}`].filter(Boolean).join(' · '))}</span>${next ? `<span>🎂 ${fmt(next)}, ${when(next).toLowerCase()}</span>` : ''}${p.note ? `<span>${esc(p.note)}</span>` : ''}</div><button data-edit="person" data-id="${esc(p.id)}">Edit</button>`;
+function showPerson(id, group) { // the card, the group buttons and the Back button follow the map
+  picked = id || (group ? 'g:' + group : ''); const el = $('#pcard'); if (!el || !d) return;
+  const p = d.people.find(x => x.id === id); el.hidden = !p; $('#mapback').hidden = !picked;
+  document.querySelectorAll('[data-circle]').forEach(b => { const on = b.dataset.circle === (group || ''); b.setAttribute('aria-pressed', on); if (on) { const r = b.parentElement; r.scrollLeft = b.offsetLeft - (r.clientWidth - b.offsetWidth) / 2 } });
+  if (!p) return; const next = p.born && C.nextDate({ date: p.born, yearly: true }, today());
+  el.innerHTML = `<div><b>${esc(p.name)}</b><span>${esc([p.rel || p.group, nameOf(p.via) && `Through ${nameOf(p.via)}`].filter(Boolean).join(' · '))}</span>${next ? `<span>🎂 ${fmt(next)}, ${when(next).toLowerCase()}</span>` : ''}${p.note ? `<span>${esc(p.note)}</span>` : ''}</div>
+  <div class="ties">${linksOf(id).map(l => `<button data-tie="${esc(l.id)}">${esc(sayLink(l, id))}${l.note ? `<small>${esc(l.note)}</small>` : ''}</button>`).join('')}<button data-connect="${esc(id)}">Connect</button><button data-edit="person" data-id="${esc(id)}">Edit</button></div>`;
 }
 function fullMap(on) { const s = $('#stage'); if (!s) return; s.classList.toggle('full', on); document.body.classList.toggle('fixed', on); $('#full').textContent = on ? 'Close' : 'Full screen'; map?.go() }
 
@@ -649,6 +674,12 @@ app.onclick = e => {
   const b = e.target.closest('button'); if (!b || !d) return; const x = b.dataset;
   if (x.tab) { q = ''; kind = 'All'; picked = ''; mapSeen = false; enter(x.tab) }
   else if (x.zoom) map?.zoom(+x.zoom);
+  else if ('circle' in x) map?.choose(x.circle ? 'g:' + x.circle : '');
+  else if (b.id === 'mapback') map?.choose(picked && !picked.startsWith('g:') && $('[data-circle][aria-pressed=true]')?.dataset.circle ? 'g:' + $('[data-circle][aria-pressed=true]').dataset.circle : '');
+  else if (x.find) { map?.choose(x.find); $('#found').hidden = true; $('#who2').value = ''; $('#stage').scrollIntoView({ block: 'center' }) }
+  else if (x.tie) linkSheet(picked, x.tie);
+  else if (x.connect) linkSheet(x.connect);
+  else if ('crowd' in x) { picked = ''; mapSeen = false; change(d.people.some(p => p.id === 'z0') ? 'Crowd removed' : '150 made-up people added', () => { const has = d.people.some(p => p.id === 'z0'), c = C.crowd(150 - d.people.length); d.people = has ? d.people.filter(p => !/^z\d/.test(p.id)) : [...d.people, ...c.people]; d.links = has ? d.links.filter(l => !/^zl/.test(l.id)) : [...d.links, ...c.links] }) }
   else if (b.id === 'full') fullMap(!$('#stage').classList.contains('full'));
   else if ('skip' in x) { skip++; render() }
   else if (x.asked) change('Done', () => { d.dates.find(e => e.id === x.asked).asked = true });
@@ -678,7 +709,12 @@ app.onclick = e => {
   else if (b.id === 'bodyon') change('Body measurements are on', () => { d.bodyOn = true });
   else if (b.id === 'cycon') change('Cycle tracking is on', () => { d.cycleOn = true });
 };
-app.oninput = e => { if (e.target.id !== 'q') return; q = e.target.value; const p = e.target.selectionStart; render(); const i = $('#q'); i.focus(); i.setSelectionRange(p, p) };
+app.oninput = e => {
+  if (e.target.id === 'who2') { // find someone without redrawing the map
+    const t = e.target.value.trim().toLowerCase(), r = t ? d.people.filter(p => (p.name + ' ' + p.rel).toLowerCase().includes(t)).slice(0, 8) : [], el = $('#found'); el.hidden = !t;
+    el.innerHTML = r.map(p => `<button data-find="${esc(p.id)}">${esc(p.name)}</button>`).join('') || empty('Nobody by that name.'); return;
+  }
+  if (e.target.id !== 'q') return; q = e.target.value; const p = e.target.selectionStart; render(); const i = $('#q'); i.focus(); i.setSelectionRange(p, p) };
 document.addEventListener('visibilitychange', () => { // hide in the app switcher, lock after a minute away
   document.body.classList.toggle('veil', document.hidden);
   if (document.hidden) hiddenAt = Date.now(); else if (key && Date.now() - hiddenAt > ($('#sheet[open] [data-code]') ? 300000 : 60000)) queue.then(lock); else if (d) render();

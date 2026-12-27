@@ -226,7 +226,7 @@ export function readCode(text) { // the tidy form that was shown, or '' if it wa
   return s.length === 24 && [...s].every(c => ABC.includes(c)) && check(s.slice(0, 23)) === s[23] ? s.match(/.{4}/g).join('-') : '';
 }
 
-export const blank = name => ({ v: 1, name, since: '', born: '', cycleOn: false, fertileOn: false, periods: [], notes: {}, logs: {}, customs: [], foods: [], things: [], wishes: [], dates: [], people: [], care: [], orders: [], answers: [], moments: [], bodyOn: false, body: { height: '', expecting: false }, weighs: [] });
+export const blank = name => ({ v: 1, name, since: '', born: '', cycleOn: false, fertileOn: false, periods: [], notes: {}, logs: {}, customs: [], foods: [], things: [], wishes: [], dates: [], people: [], links: [], care: [], orders: [], answers: [], moments: [], bodyOn: false, body: { height: '', expecting: false }, weighs: [] });
 // Fill in anything an older version did not save, and move old gift ideas into the wishlist.
 // Her birthday is saved once, as `born`. Dates, reminders, the wishlist and body results all read it from there.
 export const bornName = name => !name || name === 'Her' ? 'Her birthday' : `${name}'s birthday`;
@@ -243,6 +243,14 @@ export function recall(moments, today) { // a moment from exactly 1, 3 or 6 mont
 export function questionFor(all, answers, today, skip = 0) { // one a day, never one she has answered
   const done = new Set(answers.map(x => x.q)), left = all.filter(x => !done.has(x.q));
   return left.length ? left[(dayNum(today) * 7 + skip) % left.length] : null;
+}
+export function crowd(n) { // made-up people, only for trying the map with many at once in the demo
+  const first = 'Ava Ben Chloe Dan Ella Finn Grace Hana Ivan Jade Kai Lily Max Nina Owen Paige Quinn Rosa Sean Tara Umar Vera Will Xin Yuki Zane'.split(' '), groups = ['University', 'Climbing gym', 'Family', 'Friends', 'Work', 'Neighbours', 'School'];
+  const people = Array.from({ length: n }, (_, i) => ({ id: 'z' + i, name: `${first[i % 26]}${i < 26 ? '' : ' ' + String.fromCharCode(65 + (i / 26 | 0))}`, group: groups[(i * 5 + (i / 3 | 0)) % 7], rel: '', via: '', born: '', note: '' }));
+  const of = groups.map(g => people.filter(p => p.group === g)), links = [];
+  for (const l of of) for (let i = 0; i + 1 < l.length; i += 5) links.push({ id: 'zl' + links.length, a: l[i].id, b: l[i + 1].id, kind: i % 10 ? 'Friends' : 'Couple', note: '' });
+  for (let i = 3; i + 40 < n; i += 17) links.push({ id: 'zl' + links.length, a: people[i].id, b: people[i + 40].id, kind: 'Friends', note: '' });
+  return { people, links };
 }
 export function sameBirthday(d, person) { // a date typed before the person was added becomes the person's birthday
   const t = s => String(s).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ''), names = [person.name, person.rel].filter(Boolean).map(t);
@@ -303,8 +311,9 @@ export function demo(today) {
       { id: 'd3', name: 'Concert night', date: addDays(today, 9), yearly: false },
       { id: 'd4', name: 'Job interview', date: ago(1), yearly: false, hers: true, note: 'Second round, she was nervous', how: '', asked: false }],
     people: [['m1', 'Lin', 'Family', 'Mum', '', 71, 'Loves orchids. Always asks if you have eaten'], ['m2', 'David', 'Family', 'Dad', '', null, 'Talks about old cars'], ['m3', 'Ken', 'Family', 'Little brother', '', null, 'Studying design'], ['m4', 'Popo', 'Family', 'Grandma', 'm1', null, 'Makes the best dumplings'], ['m5', 'Aunt May', 'Family', 'Aunt', 'm4', null, ''],
-      ['m6', 'Aisha', 'Friends', 'Best friend since school', '', 130, 'Knows everything first'], ['m7', 'Priya', 'Friends', 'Climbing friend', 'm6', null, ''], ['m8', 'Jo', 'Friends', 'University housemate', '', null, 'Lives in Penang now'], ['m9', 'Mochi', 'Pets', 'Cat', '', null, 'Hates the vacuum'], ['m10', 'Dana', 'Work', 'Manager', '', null, 'Supportive'], ['m11', 'Wei', 'Work', 'Sits next to her', 'm10', null, 'Shares snacks']]
+      ['m6', 'Aisha', 'Friends', 'Best friend since school', '', 130, 'Knows everything first'], ['m7', 'Priya', 'Friends', 'Climbing friend', 'm6', null, ''], ['m8', 'Jo', 'Friends', 'University housemate', '', null, 'Lives in Penang now'], ['m9', 'Mochi', 'Pets', 'Cat', '', null, 'Hates the vacuum'], ['m10', 'Dana', 'Work', 'Manager', '', null, 'Supportive'], ['m11', 'Wei', 'Work', 'Sits next to her', 'm10', null, 'Shares snacks'], ['m12', 'Sam', 'Friends', 'Aisha\'s partner', 'm6', null, 'Great cook']]
       .map(([id, name, group, rel, via, days, note]) => ({ id, name, group, rel, via, born: days ? `${y - 40}${addDays(today, days).slice(4)}` : '', note })),
+    links: [['m1', 'm2', 'Couple', 'Married 28 years'], ['m6', 'm12', 'Couple', ''], ['m4', 'm5', 'Family', 'Mother and daughter'], ['m8', 'm11', 'Friends', 'Same climbing gym']].map(([a, b, kind, note], i) => ({ id: 'l' + i, a, b, kind, note })),
     care: [['Sad', 'Helps', 'Sit with her first, advice later'], ['Sad', 'Avoid', 'Telling her to cheer up'], ['On her period', 'Helps', 'Hot water bottle and ginger tea'], ['Stressed', 'Helps', 'A walk without phones'], ['Tired', 'Helps', 'Order dinner so she can rest'], ['Any time', 'Helps', 'A good morning message']].map(([when, kind, text], i) => ({ id: 'c' + i, when, kind, text })),
     orders: [['Drink', 'Bubble tea', 'Brown sugar milk, less ice, 25% sugar', 'No pudding'], ['Drink', 'Coffee', 'Iced oat latte', ''], ['Food', 'Noodle shop', 'Dry noodles, extra chilli, no peanuts', '']].map(([kind, place, text, note], i) => ({ id: 'o' + i, kind, place, text, note })),
     answers: [{ id: 'a1', q: 'What was your favourite childhood meal?', text: 'Popo\'s dumplings on Sundays', date: ago(5) }],

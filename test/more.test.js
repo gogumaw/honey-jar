@@ -1,14 +1,14 @@
 import test from 'node:test';
 import a from 'node:assert/strict';
 import * as C from '../core.js';
-import { clean, noLoops } from '../clean.js';
-import { layout } from '../map.js';
+import { clean, noLoops, goodLinks } from '../clean.js';
+import { layout, groupsOf, FOLD } from '../map.js';
 import { QUESTIONS } from '../questions.js';
 const p = (id, via = '', group = 'Family', x = {}) => ({ id, name: id, rel: '', group, via, born: '', note: '', ...x });
 test('the map places everyone once, apart, and never gets stuck', () => {
   const big = Array.from({ length: 60 }, (_, i) => p('n' + i, i > 14 ? 'n' + (i % 15) : '', ['Family', 'Friends', 'Pets'][i % 3]));
   for (const list of [[], [p('a')], C.demo('2026-12-26').people, big, [p('a', 'b'), p('b', 'a'), p('c', 'c'), p('d', 'gone')]]) {
-    const n = layout(list); a.equal(n.length, list.length + 1); a.equal(new Set(n.map(x => x.id)).size, n.length);
+    const n = layout(list).filter(x => x.type !== 'group'); a.equal(n.length, list.length + 1); a.equal(new Set(n.map(x => x.id)).size, n.length);
     for (const x of n) a.ok([x.x, x.y, x.z].every(Number.isFinite));
     for (const x of n) for (const y of n) if (x !== y) a.ok(Math.hypot(x.x - y.x, x.y - y.y, x.z - y.z) > 20, `${x.id} ${y.id}`);
   }
@@ -29,4 +29,20 @@ test('big days, memories and questions come up at the right time', () => {
   const m = [{ date: '2025-02-10', text: 'x' }]; a.equal(C.recall(m, '2026-02-10').ago, '1 year ago'); a.equal(C.recall(m, '2025-03-10').ago, '1 month ago'); a.equal(C.recall(m, '2025-04-10'), null); a.equal(C.recall(m, '2027-02-10').ago, '2 years ago');
   const seen = new Set(); let ans = []; for (let i = 0; i < QUESTIONS.length; i++) { const x = C.questionFor(QUESTIONS, ans, C.addDays('2026-01-01', i), i % 3); seen.add(x.q); ans.push({ q: x.q }) } a.equal(seen.size, QUESTIONS.length); a.equal(C.questionFor(QUESTIONS, ans, '2026-01-01'), null);
 });
-test('older data gains the new lists', () => { const { people, care, orders, answers, moments, ...old } = C.blank('A'); for (const f of [C.upgrade, clean]) { const n = f(old); a.deepEqual([n.people, n.care, n.orders, n.answers, n.moments], [[], [], [], [], []]) } });
+test('older data gains the new lists', () => { const { people, links, care, orders, answers, moments, ...old } = C.blank('A'); for (const f of [C.upgrade, clean]) { const n = f(old); a.deepEqual([n.people, n.links, n.care, n.orders, n.answers, n.moments], [[], [], [], [], [], []]) } });
+test('groups fold, keep their order and sit apart', () => {
+  const c = C.crowd(150), g = groupsOf(c.people); a.deepEqual(g.slice(0, 3).map(x => x.name), ['Family', 'Friends', 'Work']); a.equal(g.reduce((t, x) => t + x.count, 0), 150); a.equal(new Set(g.map(x => x.colour)).size, g.length);
+  const n = layout(c.people, c.links, ['Family']), at = id => n.find(x => x.id === id); a.ok(c.people.length > FOLD);
+  for (const p of c.people) a.equal(at(p.id).open, p.group === 'Family'); const hubs = n.filter(x => x.type === 'group'), gap = (x, y) => Math.hypot(x.x - y.x, x.y - y.y, x.z - y.z);
+  for (const x of hubs) for (const y of hubs) if (x !== y) a.ok(gap(x, y) > 60, `${x.id} ${y.id}`);
+});
+test('couples sit close together', () => {
+  const l = [p('a'), p('b'), p('c'), p('d'), p('e'), p('f'), p('g'), p('h')], n = layout(l, [{ id: 'l', a: 'a', b: 'h', kind: 'Couple' }]), at = id => n.find(x => x.id === id), gap = (x, y) => Math.hypot(at(x).x - at(y).x, at(x).y - at(y).y, at(x).z - at(y).z);
+  a.ok(gap('a', 'h') < 90, String(gap('a', 'h')));
+});
+test('broken connections are dropped', () => {
+  const l = (id, x, y) => ({ id, a: x, b: y, kind: 'Couple', note: '' }), ppl = [p('a'), p('b'), p('c')];
+  a.deepEqual(goodLinks([l('1', 'a', 'b'), l('2', 'b', 'a'), l('3', 'a', 'a'), l('4', 'a', 'gone'), l('5', 'c', 'b')], ppl).map(x => x.id), ['1', '5']);
+  const n = clean({ ...C.blank('A'), people: ppl.map(x => ({ ...x, group: 'Uni friends' })), links: [l('1', 'a', 'b'), { id: '2', a: '<b>', b: 5 }, null, { id: '3', a: 'b', b: 'c', kind: 'x' }] }); a.deepEqual(n.links.map(x => x.kind), ['Couple', 'Other']); a.equal(n.people[0].group, 'Uni friends');
+  for (const bad of ['x', 5, null, {}]) a.deepEqual(clean({ ...C.blank('A'), links: bad }).links, []);
+});
