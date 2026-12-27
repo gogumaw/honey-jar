@@ -60,7 +60,7 @@ function label(text, her) {
 
 export function start(canvas, people, links, name, { onPick, picked = '', calm = false, intro = true, busy = () => false }) {
   const g = canvas.getContext('2d'), groups = groupsOf(people), fold = people.length > FOLD; people = [...people]; links = [...links];
-  let nodes = [], by = new Map(), ties = new Map(), pick = '', group = '', reach = 200, W = 0, H = 0, last = 0, born = 0, spin = 0, tilt = 0, raf = 0, moved = 0, gap = 0, stopped = false, shown = true, lazy = 0, touched = 0, slow = 0, fine = 2, face = null; const held = new Map();
+  let nodes = [], by = new Map(), ties = new Map(), pick = '', group = '', reach = 200, W = 0, H = 0, last = 0, born = 0, spin = 0, tilt = 0, raf = 0, moved = 0, gap = 0, stopped = false, shown = true, lazy = 0, touched = 0, slow = 0, fine = 2, face = null, home = false, hand = null; const held = new Map();
   for (const l of [...links, ...people.filter(p => p.via).map(p => ({ a: p.id, b: p.via }))]) for (const [a, b] of [[l.a, l.b], [l.b, l.a]]) ties.set(a, (ties.get(a) || new Set()).add(b));
   if (intro) { Object.assign(cam, { yaw: .5, pitch: -.2, zoom: 1, x: 0, y: 0, z: 0, dist: 0, rise: 0 }); seen.clear() }
   function place() { // fold and unfold, keeping where each one is now so it glides
@@ -68,12 +68,12 @@ export function start(canvas, people, links, name, { onPick, picked = '', calm =
     for (const n of nodes) { const s = seen.get(n.id) || { x: calm || !intro ? n.x : 0, y: calm || !intro ? n.y : 0, z: calm || !intro ? n.z : 0, show: 0 }; seen.set(n.id, s); n.s = s }
   }
   function select(id) {
-    const n = by.get(id) || nodes[0]; pick = n.type === 'person' ? n.id : ''; group = n.type === 'person' ? (fold || group ? n.g.name : '') : n.type === 'group' ? n.g.name : ''; place(); face = null;
+    const n = by.get(id) || nodes[0]; pick = n.type === 'person' ? n.id : ''; group = n.type === 'person' ? (fold || group ? n.g.name : '') : n.type === 'group' ? n.g.name : ''; place(); face = null; home = false;
     const l = pick && links.find(l => (l.a === pick || l.b === pick) && by.get(l.a).open && by.get(l.b).open), o = l && by.get(l.a === pick ? l.b : l.a); // turn so the two stand side by side
     if (o) { n.mate = [(o.x - n.x) * .4, (o.y - n.y) * .4, (o.z - n.z) * .4]; face = Math.atan2(n.z - o.z, o.x - n.x); if (calm) { cam.yaw = face; face = null } }
   }
   place(); select(picked);
-  const goal = () => { const n = by.get(pick || (group ? 'g:' + group : '')); return n.type === 'person' ? [n.mate && links.length ? { x: n.x + n.mate[0], y: n.y + n.mate[1], z: n.z + n.mate[2] } : n, 260, .27] : n.type === 'group' ? [n, n.size * 2.15, .04] : [n, reach * 2.35, 0] };
+  const goal = () => { const n = by.get(pick || (group ? 'g:' + group : '')); return n.type === 'person' ? [n.mate && links.length ? { x: n.x + n.mate[0], y: n.y + n.mate[1], z: n.z + n.mate[2] } : n, 260, .27] : n.type === 'group' ? [n, n.size * 2.15, .08] : [n, reach * 2.35, .07] };
   function fit() { const r = canvas.getBoundingClientRect(), k = Math.min([1, 1.5, 2][fine], devicePixelRatio || 1); W = r.width; H = r.height; canvas.width = Math.round(W * k); canvas.height = Math.round(H * k); g.setTransform(k, 0, 0, k, 0, 0) }
   function frame(now) {
     raf = 0; if (stopped || !canvas.isConnected) return; if (!calm) raf = requestAnimationFrame(frame);
@@ -85,7 +85,8 @@ export function start(canvas, people, links, name, { onPick, picked = '', calm =
     for (const n of nodes) { const s = n.s, want = n.type === 'person' && !n.open ? 0 : 1, wait = intro && !calm && now - born < 250 + (n.type === 'person' ? 500 : 0); if (wait && n.id) continue; s.x += (n.x - s.x) * k; s.y += (n.y - s.y) * k; s.z += (n.z - s.z) * k; s.show += (want - s.show) * k }
     for (const a of ['x', 'y', 'z']) cam[a] += (to[a] - cam[a]) * k;
     cam.dist = cam.dist ? cam.dist + (far - cam.dist) * k : intro && !calm ? far * 3.2 : far; cam.rise += (up - cam.rise) * k;
-    if (face !== null && !held.size) { const left = Math.atan2(Math.sin(face - cam.yaw), Math.cos(face - cam.yaw)); cam.yaw += left * k; cam.pitch += (-.12 - cam.pitch) * k; if (Math.abs(left) < .02) face = null }
+    if (face !== null && !held.size) { const left = Math.atan2(Math.sin(face - cam.yaw), Math.cos(face - cam.yaw)); cam.yaw += left * k; cam.pitch += ((home ? -.2 : -.12) - cam.pitch) * k; if (home) cam.zoom += (1 - cam.zoom) * k; if (Math.abs(left) < .02 && (!home || Math.abs(cam.zoom - 1) < .01)) { face = null; home = false } }
+    else if (hand && !calm) { touched = now; cam.yaw += hand[0] * dt * .0016; cam.pitch = clamp(cam.pitch + hand[1] * dt * .0012, -1.2, 1.2) }
     else if (!held.size && !calm) { cam.yaw += dt * (pick ? .00004 : .00012) + spin * dt; cam.pitch = clamp(cam.pitch + tilt * dt, -1.2, 1.2); spin *= .94; tilt *= .94 }
     const t = performance.now(); draw(now); canvas.cost = performance.now() - t;
     if (now - born > 1500 && now - touched < 6000) { slow = gone > 27 ? slow + 1 : Math.max(0, slow - 1); if (slow > 45 && fine) { fine--; slow = 0; W = 0 } } // too slow for this phone: a little less detail
@@ -141,7 +142,7 @@ export function start(canvas, people, links, name, { onPick, picked = '', calm =
   const poke = () => { touched = performance.now(); go() };
   const choose = id => { select(id); if (calm) draw(performance.now()); onPick(pick, group); poke() };
   const spread = () => { const [a, b] = [...held.values()]; return Math.hypot(a.x - b.x, a.y - b.y) };
-  canvas.onpointerdown = e => { held.set(e.pointerId, { x: e.clientX, y: e.clientY }); try { canvas.setPointerCapture(e.pointerId) } catch { } if (held.size === 1) moved = 0; else { gap = spread(); moved = 99 } spin = tilt = 0; face = null; poke() };
+  canvas.onpointerdown = e => { held.set(e.pointerId, { x: e.clientX, y: e.clientY }); try { canvas.setPointerCapture(e.pointerId) } catch { } if (held.size === 1) moved = 0; else { gap = spread(); moved = 99 } spin = tilt = 0; face = null; home = false; poke() };
   canvas.onpointermove = e => {
     const h = held.get(e.pointerId); if (!h) return; const dx = e.clientX - h.x, dy = e.clientY - h.y; h.x = e.clientX; h.y = e.clientY; moved += Math.abs(dx) + Math.abs(dy);
     if (held.size > 1) { const now = spread(); zoom(gap / Math.max(20, now)); gap = now } else { cam.yaw += dx * .007; cam.pitch = clamp(cam.pitch - dy * .006, -1.2, 1.2); spin = dx * .0003; tilt = -dy * .0002 }
@@ -152,8 +153,13 @@ export function start(canvas, people, links, name, { onPick, picked = '', calm =
     const hit = (canvas.spots || []).map(s => [Math.hypot(s.x - x, s.y - y) - s.r, s.id]).filter(s => s[0] < 16).sort((a, b) => a[0] - b[0])[0]; choose(hit ? hit[1] : pick && group ? 'g:' + group : '');
   };
   canvas.onpointercancel = e => held.delete(e.pointerId);
-  function zoom(n) { cam.zoom = clamp(cam.zoom * n, .4, 2.4); poke() }
+  function zoom(n) { face = null; home = false; cam.zoom = clamp(cam.zoom * n, .4, 2.4); poke() }
+  function push(x, y) { // arrow buttons: turns while held, then glides to a stop. push() lets go
+    if (x === undefined) { if (hand) { spin = hand[0] * .0016; tilt = hand[1] * .0012; hand = null; poke() } return }
+    face = null; home = false; spin = tilt = 0; if (calm) { cam.yaw += x * .35; cam.pitch = clamp(cam.pitch + y * .25, -1.2, 1.2) } else hand = [x, y]; poke();
+  }
+  function reset() { choose(''); if (calm) Object.assign(cam, { yaw: .5, pitch: -.2, zoom: 1 }); else { spin = tilt = 0; face = .5; home = true } poke() }
   const eye = 'IntersectionObserver' in window ? new IntersectionObserver(e => { shown = e.at(-1).isIntersecting; if (shown) go() }) : null; eye?.observe(canvas);
   go(); document.fonts?.ready.then(() => { if (!stopped) { for (const k of [...pics.keys()]) if ('ltH'.includes(k[0])) pics.delete(k); go() } }); onPick(pick, group);
-  return { zoom, choose, go, stop: () => { stopped = true; cancelAnimationFrame(raf); eye?.disconnect() } };
+  return { zoom, push, reset, choose, go, stop: () => { stopped = true; cancelAnimationFrame(raf); eye?.disconnect() } };
 }

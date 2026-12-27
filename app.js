@@ -226,8 +226,9 @@ const V2 = {
     ${d.people.length > 5 ? `<div class="head find"><input id="who2" type="search" placeholder="Find someone" aria-label="Find someone" autocomplete="off"></div><div class="chips" id="found" hidden></div>` : ''}
     <div class="phases circles" id="circles"><button data-circle="" aria-pressed="true">Everyone</button>${groups.map(g => `<button data-circle="${esc(g.name)}" aria-pressed="false"><i class="g${g.colour}"></i>${esc(g.name)} ${g.count}</button>`).join('')}</div>
     <div class="stage" id="stage"><canvas id="map" role="img" aria-label="A 3D map of ${d.people.length === 1 ? '1 person' : `${d.people.length} people`} around ${esc(d.name)}. The same people are listed below."></canvas>
-    <div class="mapbtns"><button id="mapback" hidden>Back</button><button data-zoom=".8" aria-label="Zoom in">+</button><button data-zoom="1.25" aria-label="Zoom out">−</button><button id="full">Full screen</button></div><div id="pcard" aria-live="polite" hidden></div></div>
-    <p class="small">Drag to turn, pinch to zoom, and tap someone to fly to them. ${many ? 'Tap a planet to open that group. ' : ''}Hearts join couples, and dotted lines join people who know each other.</p>
+    <div class="mapbtns"><div class="turn">${[['-1 0', 'Turn left', '←'], ['1 0', 'Turn right', '→'], ['0 1', 'Tilt up', '↑'], ['0 -1', 'Tilt down', '↓']].map(([v, n, t]) => `<button data-push="${v}" aria-label="${n}">${t}</button>`).join('')}<button data-zoom="1.25" aria-label="Zoom out">−</button><button data-zoom=".8" aria-label="Zoom in">+</button></div>
+    <div><button id="mapback" hidden>Back</button><button id="mapreset">Reset view</button><button id="full">Full screen</button></div></div><div id="pcard" aria-live="polite" hidden></div></div>
+    <p class="small">Drag or hold an arrow to turn, pinch or use + and − to zoom, and tap someone to fly to them. Reset view brings you back to the start. ${many ? 'Tap a planet to open that group. ' : ''}Hearts join couples, and dotted lines join people who know each other.</p>
     ${isDemo ? `<div class="acts"><button data-crowd>${d.people.some(p => p.id === 'z0') ? 'Remove the crowd' : 'Try it with 150 people'}</button></div>` : ''}</section>
     <section><h2>List</h2>${groups.map(g => `<details${many ? '' : ' open'}><summary><i class="g${g.colour}"></i>${esc(g.name)} <span>${g.count}</span></summary><div class="acts"><button data-edit="circle" data-id="${esc(g.name)}">Edit group</button></div><ul>${d.people.filter(p => p.group === g.name).map(p => row('person', p.id, p.name, '', [p.rel, p.via && via(p) && `Through ${via(p)}`, ...linksOf(p.id).map(l => sayLink(l, p.id)), p.born && `🎂 ${fmt(p.born)}`, p.note].filter(Boolean).join(' · '))).join('')}</ul></details>`).join('')}</section>`;
   },
@@ -281,6 +282,9 @@ function showPerson(id, group) { // the card, the group buttons and the Back but
   el.innerHTML = `<div><b>${esc(p.name)}</b><span>${esc([p.rel || p.group, nameOf(p.via) && `Through ${nameOf(p.via)}`].filter(Boolean).join(' · '))}</span>${next ? `<span>🎂 ${fmt(next)}, ${when(next).toLowerCase()}</span>` : ''}${p.note ? `<span>${esc(p.note)}</span>` : ''}</div>
   <div class="ties">${linksOf(id).map(l => `<button data-tie="${esc(l.id)}">${esc(sayLink(l, id))}${l.note ? `<small>${esc(l.note)}</small>` : ''}</button>`).join('')}<button data-connect="${esc(id)}">Connect</button><button data-edit="person" data-id="${esc(id)}">Edit</button></div>`;
 }
+app.addEventListener('pointerdown', e => { const b = e.target.closest('[data-push]'); if (b) map?.push(...b.dataset.push.split(' ').map(Number)) });
+for (const t of ['pointerup', 'pointercancel', 'blur']) addEventListener(t, () => map?.push());
+app.addEventListener('contextmenu', e => { if (e.target.closest('.mapbtns')) e.preventDefault() }); // holding an arrow should only turn
 function fullMap(on) { const s = $('#stage'); if (!s) return; s.classList.toggle('full', on); document.body.classList.toggle('fixed', on); $('#full').textContent = on ? 'Close' : 'Full screen'; map?.go() }
 
 /* ---- body measurements ---- */
@@ -674,6 +678,8 @@ app.onclick = e => {
   const b = e.target.closest('button'); if (!b || !d) return; const x = b.dataset;
   if (x.tab) { q = ''; kind = 'All'; picked = ''; mapSeen = false; enter(x.tab) }
   else if (x.zoom) map?.zoom(+x.zoom);
+  else if (x.push) { if (!e.detail) { map?.push(...x.push.split(' ').map(Number)); setTimeout(() => map?.push(), 180) } } // keyboard and screen readers: one small turn
+  else if (b.id === 'mapreset') map?.reset();
   else if ('circle' in x) map?.choose(x.circle ? 'g:' + x.circle : '');
   else if (b.id === 'mapback') map?.choose(picked && !picked.startsWith('g:') && $('[data-circle][aria-pressed=true]')?.dataset.circle ? 'g:' + $('[data-circle][aria-pressed=true]').dataset.circle : '');
   else if (x.find) { map?.choose(x.find); $('#found').hidden = true; $('#who2').value = ''; $('#stage').scrollIntoView({ block: 'center' }) }
