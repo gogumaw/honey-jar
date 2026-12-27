@@ -1,7 +1,7 @@
 // Her people as a turning 3D map on a canvas. No libraries. The same people are listed below the map as plain rows.
 // To stay smooth with many people: groups fold into one planet until opened, balls and names are drawn once and reused as
 // pictures, anything off screen is skipped, crowded names are hidden, and detail drops by itself on a slow phone.
-const BASE = { Family: 0, Friends: 1, Pets: 2, Work: 3, Other: 4 };
+const BASE = Object.assign(Object.create(null), { Family: 0, Friends: 1, Pets: 2, Work: 3, Other: 4 }); // no built-in names, so a group can be called anything
 export const COLOURS = ['#ff8a78', '#ffd166', '#5fe0b4', '#6fb4ff', '#c4a5ff', '#ff9fe0', '#b8e86b', '#62dcf0', '#ffb07a', '#ecdcc0'];
 export const FOLD = 15; // with more people than this, only the chosen group is open
 const HER = '#ff5c8f', clamp = (v, a, b) => Math.min(b, Math.max(a, v)), ease = t => 1 - (1 - t) ** 3;
@@ -13,7 +13,7 @@ export function groupsOf(people) { // the usual groups first, then her own in th
 // One group's people around its own centre. Linked people pull together and everyone else pushes apart.
 function cluster(list, pulls) {
   const n = list.length, R = n === 1 ? 62 : 50 + 25 * Math.sqrt(n), at = list.map((_, i) => { const y = n === 1 ? .3 : 1 - 2 * (i + .5) / n, a = i * 2.39996, r = Math.sqrt(1 - y * y); return [Math.cos(a) * r * R, y * R, Math.sin(a) * r * R] });
-  const no = new Map(list.map((p, i) => [p.id, i])), ties = pulls.map(([a, b, d]) => [no.get(a), no.get(b), d]).filter(([a, b]) => a !== undefined && b !== undefined), steps = n > 150 ? 24 : 70;
+  const no = new Map(list.map((p, i) => [p.id, i])), ties = pulls.map(([a, b, d]) => [no.get(a), no.get(b), d]).filter(([a, b]) => a !== undefined && b !== undefined), steps = n > 1000 ? 3 : n > 150 ? 24 : 70;
   for (let s = 0; s < steps; s++) {
     for (const [a, b, d] of ties) { const A = at[a], B = at[b], v = [0, 1, 2].map(k => B[k] - A[k]), l = Math.hypot(...v) || 1, f = (l - d) / l * .22; for (let k = 0; k < 3; k++) { A[k] += v[k] * f; B[k] -= v[k] * f } }
     for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
@@ -25,6 +25,7 @@ function cluster(list, pulls) {
   return { at, R: Math.max(...at.map(v => Math.hypot(...v))) };
 }
 let memo = { key: '', of: null };
+export function forget() { memo = { key: '', of: null }; seen.clear(); pics.clear() } // when the app locks
 // Where everything sits. `open` lists the group names that are unfolded.
 export function layout(people, links = [], open = null) {
   const groups = groupsOf(people), by = new Map(people.map(p => [p.id, p])), key = JSON.stringify([people.map(p => [p.id, p.group, p.via]), links.map(l => [l.a, l.b, l.kind])]);

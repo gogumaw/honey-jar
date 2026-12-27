@@ -1,7 +1,7 @@
 import test from 'node:test';
 import a from 'node:assert/strict';
 import * as C from '../core.js';
-import { clean, noLoops, goodLinks } from '../clean.js';
+import { clean, noLoops, goodLinks, fewGroups } from '../clean.js';
 import { layout, groupsOf, FOLD } from '../map.js';
 import { QUESTIONS } from '../questions.js';
 const p = (id, via = '', group = 'Family', x = {}) => ({ id, name: id, rel: '', group, via, born: '', note: '', ...x });
@@ -45,4 +45,8 @@ test('broken connections are dropped', () => {
   a.deepEqual(goodLinks([l('1', 'a', 'b'), l('2', 'b', 'a'), l('3', 'a', 'a'), l('4', 'a', 'gone'), l('5', 'c', 'b')], ppl).map(x => x.id), ['1', '5']);
   const n = clean({ ...C.blank('A'), people: ppl.map(x => ({ ...x, group: 'Uni friends' })), links: [l('1', 'a', 'b'), { id: '2', a: '<b>', b: 5 }, null, { id: '3', a: 'b', b: 'c', kind: 'x' }] }); a.deepEqual(n.links.map(x => x.kind), ['Couple', 'Other']); a.equal(n.people[0].group, 'Uni friends');
   for (const bad of ['x', 5, null, {}]) a.deepEqual(clean({ ...C.blank('A'), links: bad }).links, []);
+});
+test('a group can have any name, and there is a limit to how many', () => {
+  const names = ['constructor', 'toString', '__proto__', 'valueOf'], g = groupsOf(names.map((n, i) => ({ ...p('a' + i), group: n }))); a.deepEqual(g.map(x => x.name), names); for (const x of g) a.ok(Number.isInteger(x.colour) && x.colour < 10);
+  const many = fewGroups(Array.from({ length: 5000 }, (_, i) => ({ ...p('a' + i), group: 'G' + i }))); a.equal(new Set(many.map(x => x.group)).size, 301); a.equal(many.length, 5000);
 });

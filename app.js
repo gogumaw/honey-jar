@@ -42,8 +42,8 @@ function change(msg, fn) { // every edit goes through here, so every edit can be
 /* ---- lock and first run ---- */
 function lock() {
   d = key = head = null; isDemo = false; q = ''; kind = 'All'; tab = 'today';
-  map?.stop(); map = null; picked = ''; skip = 0; mapSeen = false; document.body.classList.remove('fixed');
-  $('#sheet').close(); $('#toast').hidden = true; $('nav').hidden = true; $('#gear').hidden = true;
+  map?.stop(); map = null; M.forget(); dates = null; picked = ''; skip = 0; mapSeen = false; document.body.classList.remove('fixed');
+  $('#sheet').close(); $('#sheet').innerHTML = $('#toast').innerHTML = ''; $('#toast').hidden = true; $('nav').hidden = true; $('#gear').hidden = true;
   $('#title').textContent = 'Honey Jar'; $('#sub').textContent = '';
   if (document.documentElement.dataset.demo) return startDemo();
   stored() ? unlockView() : setupView();
@@ -641,7 +641,7 @@ async function share(file, done) {
 function pickBackup() {
   const i = document.createElement('input'); i.type = 'file'; i.accept = '.json,application/json';
   i.onchange = async () => {
-    let text; try { text = await i.files[0].text(); C.readBox(text) } catch { return toast('That isn\'t a Honey Jar backup.') }
+    let text; if (i.files[0].size > 2e7) return toast('That file is too big to be a Honey Jar backup.'); try { text = await i.files[0].text(); C.readBox(text) } catch { return toast('That isn\'t a Honey Jar backup.') }
     const el = sheet('Restore a backup', [], {}, () => {}, null, `<p>${stored() ? 'This replaces what is on this phone now.' : 'Everything in the backup will be loaded onto this phone.'}</p><label for="bp">Passcode or recovery code for this backup</label><input id="bp" type="password" autocomplete="off"><p class="err" role="alert"></p><div class="acts"><button class="main" type="submit">Restore</button></div>`);
     el.querySelector('form').onsubmit = async e => {
       e.preventDefault();

@@ -77,7 +77,7 @@ export function hormone(id, n, s) {
 }
 // What was logged around this day in earlier cycles, most frequent first.
 export function patterns(periods, logs, last, n) {
-  const list = periods.filter(p => p.s <= last.s).sort((a, b) => a.s < b.s ? -1 : 1), seen = {};
+  const list = periods.filter(p => p.s <= last.s).sort((a, b) => a.s < b.s ? -1 : 1), seen = Object.create(null);
   list.slice(0, -1).forEach((p, i) => {
     const ids = new Set();
     for (const k of [n - 2, n - 1, n]) { const day = addDays(p.s, k); if (k >= 0 && day < list[i + 1].s) Object.keys(logs[day] || {}).forEach(x => ids.add(x)) }

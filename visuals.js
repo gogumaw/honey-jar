@@ -32,7 +32,7 @@ const I = {
   star: '<path d="M24 6v10M24 32v10M6 24h10M32 24h10" stroke="#ffd9a0"/><path d="M24 13l3 8 8 3-8 3-3 8-3-8-8-3 8-3z" fill="url(#gc)"/>',
   own: '<path d="M24 40C12 32 8 26 8 19a8 8 0 0 1 16-3 8 8 0 0 1 16 3c0 7-4 13-16 21z" fill="url(#ga)"/>'
 };
-export const icon = id => `<svg class="ic" viewBox="0 0 48 48" aria-hidden="true">${I[id] || I.own}</svg>`;
+export const icon = id => `<svg class="ic" viewBox="0 0 48 48" aria-hidden="true">${Object.hasOwn(I, id) ? I[id] : I.own}</svg>`;
 export const GROUPS = [
   ['Feelings', [['happy', 'Happy'], ['energised', 'Energetic'], ['calm', 'Calm'], ['tired', 'Tired'], ['anxious', 'Anxious'], ['irritable', 'Irritable'], ['sad', 'Sad']]],
   ['Cravings', [['sweet', 'Sweet'], ['chocolate', 'Chocolate'], ['salty', 'Salty'], ['carbs', 'Carbs'], ['spicy', 'Spicy'], ['fruit', 'Fruit']]],

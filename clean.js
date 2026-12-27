@@ -27,8 +27,11 @@ export function goodLinks(links, people) { // both people must exist, and each p
   const ids = new Set(people.map(p => p.id)), pairs = new Set();
   return links.filter(l => { const k = [l.a, l.b].sort().join(' '); return l.a !== l.b && ids.has(l.a) && ids.has(l.b) && !pairs.has(k) && pairs.add(k) });
 }
+export function fewGroups(people, max = 300) { // far more groups than anyone needs would freeze the map
+  const names = new Set(); return people.map(p => names.has(p.group) || names.size < max && names.add(p.group) ? p : { ...p, group: 'Other' });
+}
 export function clean(raw) {
-  const n = tidy(raw); // links need the finished list of people
+  const n = tidy(raw); n.people = fewGroups(n.people); // links need the finished list of people
   return { ...n, links: goodLinks(list(raw.links, x => ({ id: x.id, a: text(x.a, 60), b: text(x.b, 60), kind: oneOf(x.kind, LINK, 'Other'), note: text(x.note) })), n.people) };
 }
 function tidy(raw) {
