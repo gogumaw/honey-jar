@@ -7,7 +7,9 @@ import { clean, weakPass, noLoops, LINK, PEOPLE, ORDER, WHEN } from './clean.js'
 const STORE = 'little-things', $ = s => document.querySelector(s), app = $('#app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const uid = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), x => x.toString(16).padStart(2, '0')).join('');
-const fmt = (iso, o = { day: 'numeric', month: 'short' }) => new Date(C.dayNum(iso) * 864e5).toLocaleDateString(undefined, { ...o, timeZone: 'UTC' });
+const formats = new Map(), SHORT = { day: 'numeric', month: 'short' }; // building a date formatter is slow, so each kind is made once and kept
+const fmt = (iso, o = SHORT) => { const k = JSON.stringify(o); if (!formats.has(k)) formats.set(k, new Intl.DateTimeFormat(undefined, { ...o, timeZone: 'UTC' })); return formats.get(k).format(C.dayNum(iso) * 864e5) };
+let dates = null; const datesNow = () => dates ||= C.allDates(d); // worked out once each time a page is drawn
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const FOOD = ['Loves', 'Okay', 'Avoid', 'Allergy'], THING = ['Loves', 'Dislikes', 'Sizes', 'Other'];
 // Each kind of wish moves through three steps, saved as '0', '1' and '2'.
@@ -365,12 +367,12 @@ function bodyView() {
 }
 
 /* ---- views ---- */
-const upcoming = () => C.allDates(d).map(x => ({ ...x, next: C.nextDate(x, today()) })).sort((a, b) => a.next < b.next ? -1 : 1);
+const upcoming = () => datesNow().map(x => ({ ...x, next: C.nextDate(x, today()) })).sort((a, b) => a.next < b.next ? -1 : 1);
 const when = iso => { const n = C.diff(today(), iso); return n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : n > 0 ? `In ${n} days` : `${plural(-n, 'day')} ago` };
 const row = (type, id, title, tag, note, side = '') => `<li><button class="row" data-edit="${type}" data-id="${esc(id)}"><b>${esc(title)}</b>${tag ? `<i class="tag t-${esc(tag.split(' ')[0].toLowerCase())}">${esc(tag)}</i>` : ''}${note ? `<span>${esc(note)}</span>` : ''}</button>${side}</li>`;
 const dateRow = (x, long) => row(x.id === 'born' ? 'born' : x.person ? 'person' : x.hers ? 'event' : 'date', x.person || x.id, C.isBirthday(x) ? `🎂 ${x.name}` : x.name, '', `${when(x.next)}, ${fmt(x.next, long ? { day: 'numeric', month: 'short', year: 'numeric' } : undefined)}${x.id === 'born' ? `. Turning ${B.age(x.date, x.next)}` : ''}${long && x.hers && (x.how || x.note) ? ` · ${x.how || x.note}` : ''}`);
 const wishRow = w => {
-  const k = WISH[w.type], on = w.on === 'since' ? (d.since ? 'your anniversary' : '') : C.allDates(d).find(x => x.id === w.on)?.name, gift = w.type === 'Gift', next = k.steps[+w.step + 1];
+  const k = WISH[w.type], on = w.on === 'since' ? (d.since ? 'your anniversary' : '') : datesNow().find(x => x.id === w.on)?.name, gift = w.type === 'Gift', next = k.steps[+w.step + 1];
   const note = [gift && w.detail, gift && w.price, on && `For ${on}`, w.said && `Mentioned ${fmt(w.said)}`, w.note].filter(Boolean).join(' · ');
   return `<li class="wish">${G.icon(k.icon)}${row('wish', w.id, w.text, k.steps[w.step], note, next ? `<button class="had" data-step="${esc(w.id)}" aria-label="Mark ${esc(w.text)} as ${next.toLowerCase()}">${next}?</button>` : '').slice(4)}`;
 };
@@ -542,7 +544,7 @@ function listView(list, kinds, name, type, none, side, note) {
   }
 }
 function render() {
-  if (!d) return;
+  dates = null; if (!d) return;
   $('#title').textContent = d.name; $('#sub').textContent = isDemo ? 'Made-up data, nothing is saved' : fmt(today(), { weekday: 'long', day: 'numeric', month: 'long' });
   document.querySelectorAll('nav [data-tab]').forEach(b => (b.dataset.tab === tab || b.dataset.tab === 'food' && HER.some(x => x[0] === tab)) ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
   app.innerHTML = V[tab]();

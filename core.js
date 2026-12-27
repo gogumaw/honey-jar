@@ -127,8 +127,7 @@ export const canEnd = (periods, day) => periods.filter(p => p.s <= day && diff(p
 
 export function nextDate(item, today) {
   if (!item.yearly) return item.date;
-  const [, m, d] = item.date.split('-').map(Number), y = +today.slice(0, 4);
-  const at = Y => isoOf(Date.UTC(Y, m - 1, d) / 864e5);
+  const md = item.date.slice(4), y = +today.slice(0, 4), at = Y => md === '-02-29' ? isoOf(Date.UTC(Y, 1, 29) / 864e5) : Y + md; // 29 Feb becomes 1 Mar in other years
   return at(y) >= today ? at(y) : at(y + 1);
 }
 
@@ -236,7 +235,8 @@ export const allDates = d => [...(d.born ? [{ id: 'born', name: bornName(d.name)
 // Big days in her life: ask how it went for a week afterwards, unless that is already written down or dismissed.
 export const followUps = (dates, today) => dates.filter(x => x.hers && !x.how && !x.asked && diff(x.date, today) >= -1 && diff(x.date, today) <= 7).sort((a, b) => a.date < b.date ? -1 : 1);
 export function recall(moments, today) { // a moment from exactly 1, 3 or 6 months ago, or any number of years
-  for (const m of [...moments].sort((a, b) => a.date < b.date ? -1 : 1)) for (const n of [1, 3, 6, ...Array.from({ length: 80 }, (_, i) => 12 * (i + 1))])
+  const day = today.slice(8), last = addDays(today, 1).slice(8) === '01', might = m => m.date.slice(8) === day || last && m.date.slice(8) > day; // most can be ruled out by the day alone
+  for (const m of moments.filter(might).sort((a, b) => a.date < b.date ? -1 : 1)) for (const n of [1, 3, 6, ...Array.from({ length: 80 }, (_, i) => 12 * (i + 1))])
     if (addMonths(m.date, n) === today) return { ...m, ago: n < 12 ? `${n} month${n === 1 ? '' : 's'} ago` : `${n / 12} year${n === 12 ? '' : 's'} ago` };
   return null;
 }
