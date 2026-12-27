@@ -20,6 +20,7 @@ Everything is encrypted and stays on your phone. There is no account, no server 
 - **Support notes:** what helps on a hard day and what to avoid, shown when they are needed
 - **Question of the day:** 75 questions to ask, with the answers saved
 - **Usual orders, little moments and big days:** how they take their coffee, memories that come back later, and a reminder to ask how it went
+- **Special days:** a live countdown to New Year, Valentine's Day, 520 and Christmas, with gift ideas and calendar reminders
 - **Wishlist:** gifts, places to go and things to do together
 - **Dates:** birthday, days together, milestones and anniversaries, with reminders you can add to your phone's calendar
 - **Cycle tracking (optional):** period history, estimated phases, common feelings in each phase and an estimated chance of pregnancy

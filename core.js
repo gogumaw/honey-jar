@@ -160,15 +160,15 @@ function fold(line) { // the format allows 75 bytes a line
 }
 export function calendar(data, today, now = new Date()) {
   const day = iso => iso.replaceAll('-', ''), stamp = now.toISOString().replace(/[-:]|\.\d+/g, '');
-  const ev = (uid, date, title, yearly) => ['BEGIN:VEVENT', `UID:${uid}@little-things`, `DTSTAMP:${stamp}`, `DTSTART;VALUE=DATE:${day(date)}`, `DTEND;VALUE=DATE:${day(addDays(date, 1))}`,
+  const ev = (uid, date, title, yearly, more = []) => ['BEGIN:VEVENT', `UID:${uid}@little-things`, `DTSTAMP:${stamp}`, `DTSTART;VALUE=DATE:${day(date)}`, `DTEND;VALUE=DATE:${day(addDays(date, 1))}`,
     `SUMMARY:${icsText(title)}`, 'TRANSP:TRANSPARENT', ...(yearly ? ['RRULE:FREQ=YEARLY' + (yearly === 'feb' ? ';BYMONTH=2;BYMONTHDAY=-1' : '')] : []),
-    ...['-PT15H', 'PT9H'].flatMap(t => ['BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${icsText(title)}`, `TRIGGER:${t}`, 'END:VALARM']), 'END:VEVENT']; // 9am the day before, and 9am on the day
+    ...[...more, '-PT15H', 'PT9H'].flatMap(t => ['BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${icsText(title)}`, `TRIGGER:${t}`, 'END:VALARM']), 'END:VEVENT']; // 9am the day before, and 9am on the day
   // After the two detailed years, one repeating event keeps the anniversary going for good.
   const later = () => { let y = 1; while (addMonths(data.since, y * 12) <= addMonths(today, 24)) y++; return addMonths(data.since, y * 12) };
   const events = [
     ...(data.since ? [ev('anniversary', later(), 'Our anniversary', data.since.endsWith('02-29') ? 'feb' : true)] : []),
     ...(data.since ? milestones(data.since, addMonths(today, 24)).filter(m => m.date >= today).map(m => ev('m-' + m.label.replaceAll(' ', '-'), m.date, `${m.label} together`)) : []),
-    ...allDates(data).map(x => ({ ...x, next: nextDate(x, today) })).filter(x => x.next >= today).map(x => ev('d-' + x.id, x.next, x.name, x.yearly))];
+    ...allDates(data).map(x => ({ ...x, next: nextDate(x, today) })).filter(x => x.next >= today).map(x => ev('d-' + x.id, x.next, x.name, x.yearly, x.special ? [x.gifts ? '-P6DT15H' : '-PT5M'] : []))]; // a week before to plan a gift, or five minutes before New Year
   return { count: events.length, text: ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Honey Jar//EN', ...events.flat(), 'END:VCALENDAR'].map(fold).join('\r\n') + '\r\n' };
 }
 
@@ -225,13 +225,21 @@ export function readCode(text) { // the tidy form that was shown, or '' if it wa
   return s.length === 24 && [...s].every(c => ABC.includes(c)) && check(s.slice(0, 23)) === s[23] ? s.match(/.{4}/g).join('-') : '';
 }
 
-export const blank = name => ({ v: 1, name, since: '', born: '', cycleOn: false, fertileOn: false, periods: [], notes: {}, logs: {}, customs: [], foods: [], things: [], wishes: [], dates: [], people: [], links: [], care: [], orders: [], answers: [], moments: [], bodyOn: false, body: { height: '', expecting: false }, weighs: [] });
+// Days worth planning for. Each can be switched off, and `special` lists the ones that are on.
+export const SPECIAL = [
+  { id: 'sp-newyear', name: "New Year's Day", day: '01-01', emoji: '🎆', like: /new ?year/i },
+  { id: 'sp-valentine', name: "Valentine's Day", day: '02-14', emoji: '🌹', gifts: true, like: /valentine/i },
+  { id: 'sp-520', name: '520 Day', day: '05-20', emoji: '💗', gifts: true, like: /520/ },
+  { id: 'sp-christmas', name: 'Christmas', day: '12-25', emoji: '🎄', gifts: true, like: /christmas|xmas/i }];
+const specials = d => SPECIAL.filter(x => d.special?.includes(x.id) && !d.dates.some(e => e.yearly && e.date.slice(5) === x.day && x.like.test(e.name))) // not twice, if it was already typed in as a date
+  .map(x => ({ id: x.id, name: x.name, date: '2000-' + x.day, yearly: true, special: true, emoji: x.emoji, gifts: !!x.gifts }));
+export const blank = name => ({ v: 1, name, since: '', born: '', cycleOn: false, fertileOn: false, periods: [], notes: {}, logs: {}, customs: [], foods: [], things: [], wishes: [], dates: [], people: [], links: [], care: [], orders: [], answers: [], moments: [], special: SPECIAL.map(x => x.id), bodyOn: false, body: { height: '', expecting: false }, weighs: [] });
 // Fill in anything an older version did not save, and move old gift ideas into the wishlist.
 // Her birthday is saved once, as `born`. Dates, reminders, the wishlist and body results all read it from there.
 export const bornName = name => !name || name === 'Her' ? 'Her birthday' : `${name}'s birthday`;
 export const isBirthday = x => /birth ?day|\bb-?day\b|生日/i.test(x.name);
 export const allDates = d => [...(d.born ? [{ id: 'born', name: bornName(d.name), date: d.born, yearly: true }] : []),
-  ...(d.people || []).filter(p => p.born).map(p => ({ id: 'p-' + p.id, person: p.id, name: `${p.name}'s birthday`, date: p.born, yearly: true })), ...d.dates];
+  ...(d.people || []).filter(p => p.born).map(p => ({ id: 'p-' + p.id, person: p.id, name: `${p.name}'s birthday`, date: p.born, yearly: true })), ...d.dates, ...specials(d)];
 // Big days in her life: ask how it went for a week afterwards, unless that is already written down or dismissed.
 export const followUps = (dates, today) => dates.filter(x => x.hers && !x.how && !x.asked && diff(x.date, today) >= -1 && diff(x.date, today) <= 7).sort((a, b) => a.date < b.date ? -1 : 1);
 export function recall(moments, today) { // a moment from exactly 1, 3 or 6 months ago, or any number of years
@@ -271,15 +279,22 @@ export function upgrade(d, year = new Date().getFullYear()) {
   if (same.size) Object.assign(out, { dates: out.dates.filter(x => !same.has(x.id)), wishes: out.wishes.map(w => same.has(w.on) ? { ...w, on: 'born' } : w) });
   return out;
 }
-export function giftFor(d, today) {
+const dayGifts = (d, today) => { // every date in the next 60 days with its gifts
   const gifts = d.wishes.filter(w => w.type === 'Gift' && w.step !== '2'), known = new Set(['since', ...allDates(d).map(x => x.id)]);
-  const list = allDates(d).map(x => ({ person: x.person, id: x.id, name: x.name, date: nextDate(x, today) }));
+  const list = allDates(d).map(x => ({ person: x.person, id: x.id, name: x.name, date: nextDate(x, today), special: x.special, emoji: x.emoji, gifts: x.gifts }));
   if (d.since) { const date = nextDate({ date: d.since, yearly: true }, today); if (date > d.since) list.push({ id: 'since', name: 'Your anniversary', date }) }
   return list.filter(x => x.date >= today && diff(today, x.date) <= 60).sort((a, b) => a.date < b.date ? -1 : 1).map(x => {
-    const usual = !x.person && (x.id === 'since' || /birthday|anniversary|valentine|christmas/i.test(x.name));
+    const usual = x.special ? x.gifts : !x.person && (x.id === 'since' || /birthday|anniversary|valentine|christmas/i.test(x.name));
     const mine = gifts.filter(w => w.on === x.id || usual && w.step === '0' && !known.has(w.on));
     return { ...x, usual, ideas: mine.filter(w => w.step === '0').length, bought: mine.filter(w => w.step === '1').length };
-  }).find(x => x.usual || x.ideas || x.bought) || null;
+  });
+};
+export const giftFor = (d, today) => dayGifts(d, today).find(x => !x.special && (x.usual || x.ideas || x.bought)) || null;
+export function countdowns(d, today) { // the next special day from 30 days before, and the one after it when today is one
+  const near = dayGifts(d, today).filter(x => x.special && diff(today, x.date) <= 30); return near.slice(0, near[0]?.date === today ? 2 : 1);
+}
+export function clockTo(iso, now = Date.now()) { // time left until that day begins here
+  const [y, m, d] = iso.split('-').map(Number), s = Math.max(0, Math.ceil((new Date(y, m - 1, d) - now) / 1000)); return [Math.floor(s / 86400), Math.floor(s / 3600) % 24, Math.floor(s / 60) % 60, s % 60];
 }
 export function demo(today) {
   const ago = n => addDays(today, -n), y = +today.slice(0, 4);
@@ -288,7 +303,7 @@ export function demo(today) {
     notes: { [ago(10)]: 'Cramps. Hot water bottle and ginger tea helped.' },
     logs: { [ago(67)]: { cramps: 2, sweet: 1, tired: 2 }, [ago(57)]: { energised: 2, happy: 2 }, [ago(38)]: { cramps: 3, chocolate: 1, headache: 1 },
       [ago(28)]: { happy: 2, salty: 1 }, [ago(16)]: { irritable: 1, chocolate: 1, sore: 2 }, [ago(10)]: { cramps: 3, tired: 2, chocolate: 1 }, [ago(9)]: { cramps: 2, sad: 1 }, [today]: { calm: 1 } },
-    customs: [], bodyOn: true, body: { height: 162, expecting: false },
+    customs: [], special: SPECIAL.map(x => x.id), bodyOn: true, body: { height: 162, expecting: false },
     weighs: [[84, 57.4, 29.8, 38, 47.6], [63, 57, 29.5, 38, 47.9], [42, 56.7, 29, 38.2, 48.3], [21, 56.9, 29.1, 38.2, 48.2], [2, 56.3, 28.6, 38.2, 48.6]].map(([n, weight, fat, muscle, water], i) => ({ id: 'b' + i, date: ago(n), weight, fat, muscle, water, visceral: 3, bone: 2.1, bmr: 1240, metAge: 24, physique: 5, note: '' })),
     foods: [
       { id: 'f1', name: 'Laksa', kind: 'Loves', note: 'Extra tofu, less spicy', had: [ago(3)] },

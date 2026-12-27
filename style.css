@@ -80,3 +80,6 @@ details{border-bottom:1px solid var(--line)}summary{display:flex;align-items:cen
 .stage.full .mapbtns{bottom:calc(16px + env(safe-area-inset-bottom))}.stage.full #pcard{bottom:calc(124px + env(safe-area-inset-bottom))}
 
 .count{margin:4px 0 0;text-align:right;font-size:14px;color:var(--dim);flex:none}.count.max{color:#ffb074;font-weight:700}[hidden]+.count{display:none}
+.fest{border-radius:26px;padding:18px 20px;margin-top:18px;background:linear-gradient(135deg,#8f1f4d,#5a1746);border:1.500px solid #ffffff2e}.fest .top i{flex:none;font-size:38px;font-style:normal;line-height:1}.fest h3{margin:0;font:400 23px Yeseva,Georgia,serif;color:#fff}.fest p{margin:6px 0 0;color:#ffeef2}.fest .acts{margin-top:14px}.fest .acts button{background:#0000003d;border-color:#ffffff55;color:#fff}
+.sp-newyear{background:linear-gradient(135deg,#1d2a78,#4b2380)}.sp-520{background:linear-gradient(135deg,#a3275f,#6d2a86)}.sp-christmas{background:linear-gradient(135deg,#14573f,#7a1f35)}
+.clock{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:14px;text-align:center}.clock span{background:#00000038;border-radius:16px;padding:10px 2px;font-size:14px;color:#ffeef2}.clock b{display:block;font:800 28px Nunito,sans-serif;font-variant-numeric:tabular-nums;color:#fff}

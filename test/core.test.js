@@ -86,7 +86,7 @@ test('calendar file has reminders, escapes text and holds no private data', () =
   const x = { ...C.demo('2026-12-25'), dates: [{ id: 'z', name: 'Dinner; her, me ' + '♥'.repeat(40), date: '2020-12-30', yearly: true }] }, { text, count } = C.calendar(x, '2026-12-25');
   a.ok(count > 5); a.ok(text.includes('SUMMARY:6 months together')); a.ok(text.includes('DTSTART;VALUE=DATE:20261230')); a.ok(text.includes('RRULE:FREQ=YEARLY'));
   a.ok(text.includes('Dinner\\; her\\, me')); a.ok(!/cramp|laksa|period/i.test(text));
-  a.ok(text.split('\r\n').every(l => Buffer.byteLength(l) <= 75)); a.equal(text.match(/BEGIN:VALARM/g).length, count * 2);
+  a.ok(text.split('\r\n').every(l => Buffer.byteLength(l) <= 75)); a.equal(text.match(/BEGIN:VALARM/g).length, count * 2 + x.special.length); // special days have a third
 });
 test('encryption round trip, wrong passcode fails, nothing readable', async () => {
   const s = C.newSalt(), t = await C.seal({ x: 'secret ♥' }, await C.makeKey('right-pass', s), s);

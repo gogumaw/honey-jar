@@ -175,6 +175,7 @@ const edit = { ...more(),
     };
     pick.onchange = fit; fit();
   },
+  special: () => sheet('Special days', C.SPECIAL.map(x => [x.id, `${x.emoji} ${x.name}`, 'check']), Object.fromEntries(d.special.map(x => [x, true])), v => change('Saved', () => { d.special = C.SPECIAL.map(x => x.id).filter(x => v[x]) }), null, '<p class="small">Choose the ones you two celebrate. Each gets a countdown on Today from 30 days before, and goes into your calendar reminders.</p>'),
   date: id => editItem('dates', id, 'date', [['name', 'What is it?', 'text', 1], ['date', 'Date', 'date', 1], ['yearly', 'Repeats every year', 'check']], { name: '', date: today(), yearly: true })
 };
 
@@ -219,6 +220,19 @@ function forToday() { // the small cards on Today
   const days = C.followUps(d.dates, t).slice(0, 2).map(e => { const n = C.diff(e.date, t), on = n < 0 ? 'tomorrow' : n ? n === 1 ? 'yesterday' : `${n} days ago` : 'today';
     return card('star', `${esc(e.name)}: ${on}`, `<p>${n < 1 ? 'Wish her luck, or ask how she feels about it.' : 'Ask her how it went.'}${e.note ? ` ${esc(e.note)}.` : ''}</p>`, n < 0 ? '' : `<button class="main" data-edit="event" data-id="${esc(e.id)}">Write it down</button><button data-asked="${esc(e.id)}">Done</button>`) }).join('');
   return careNow() + days + (r ? card('moment', r.ago, `<p>${esc(r.text.length > 300 ? r.text.slice(0, 280).trimEnd() + '…' : r.text)}</p>`, r.text.length > 300 ? `<button data-edit="moment" data-id="${esc(r.id)}">Read it all</button>` : '') : '') + (x ? card('ask', 'Ask her today', `<p class="lead">${esc(x.q)}</p>`, `<button class="main" data-edit="ask" data-id="${QUESTIONS.indexOf(x)}">Save her answer</button><button data-skip>Another one</button>`) : '');
+}
+const FEST = { 'sp-newyear': ['Plan how you will spend midnight together.', y => `Happy New Year ${y}! Be the first to wish her.`], 'sp-valentine': ['Book dinner early, because places fill up fast.', () => "Happy Valentine's Day! Tell her why you love her."],
+  'sp-520': ['5-2-0 sounds like "I love you" in Mandarin.', () => 'Happy 520! Send her a message at 5:20.'], 'sp-christmas': ['Write her card before you wrap the gift.', () => 'Merry Christmas! Make it a warm one.'] };
+function festive() { // the countdown to the next special day
+  return C.countdowns(d, today()).map(x => { const now = x.date === today(), t = C.clockTo(x.date), [plan, hi] = FEST[x.id];
+    return `<section class="fest ${x.id}"><div class="top"><i>${x.emoji}</i><div><h3>${esc(x.name)}${now ? ' is today' : ''}</h3><p>${now ? hi(x.date.slice(0, 4)) : `${when(x.date)}, ${fmt(x.date, { weekday: 'long', day: 'numeric', month: 'long' })}`}</p></div></div>
+    ${now ? '' : `<div class="clock" role="timer" aria-label="Time until ${esc(x.name)}" data-to="${x.date}">${['days', 'hours', 'min', 'sec'].map((u, i) => `<span><b>${i ? String(t[i]).padStart(2, '0') : t[i]}</b>${u}</span>`).join('')}</div><p>${plan}</p>`}
+    ${x.gifts || x.ideas || x.bought ? `<div class="acts"><button data-gifts>${[x.ideas && plural(x.ideas, 'gift idea'), x.bought && `${x.bought} bought`].filter(Boolean).join(', ') || 'Plan a gift'}</button></div>` : ''}</section>` }).join('');
+}
+let ticking;
+function startClock() { // counts down while Today is open
+  clearInterval(ticking); const el = $('.clock'); if (!el) return; const b = el.querySelectorAll('b');
+  ticking = setInterval(() => { if (!el.isConnected) return clearInterval(ticking); if (el.dataset.to <= today()) { clearInterval(ticking); return $('#sheet').open ? null : render() } C.clockTo(el.dataset.to).forEach((n, i) => { const t = i ? String(n).padStart(2, '0') : String(n); if (b[i].textContent !== t) b[i].textContent = t }) }, 250);
 }
 const V2 = {
   people() {
@@ -370,7 +384,7 @@ function bodyView() {
 const upcoming = () => datesNow().map(x => ({ ...x, next: C.nextDate(x, today()) })).sort((a, b) => a.next < b.next ? -1 : 1);
 const when = iso => { const n = C.diff(today(), iso); return n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : n > 0 ? `In ${n} days` : `${plural(-n, 'day')} ago` };
 const row = (type, id, title, tag, note, side = '') => `<li><button class="row" data-edit="${type}" data-id="${esc(id)}"><b>${esc(title)}</b>${tag ? `<i class="tag t-${esc(tag.split(' ')[0].toLowerCase())}">${esc(tag)}</i>` : ''}${note ? `<span>${esc(note)}</span>` : ''}</button>${side}</li>`;
-const dateRow = (x, long) => row(x.id === 'born' ? 'born' : x.person ? 'person' : x.hers ? 'event' : 'date', x.person || x.id, C.isBirthday(x) ? `🎂 ${x.name}` : x.name, '', `${when(x.next)}, ${fmt(x.next, long ? { day: 'numeric', month: 'short', year: 'numeric' } : undefined)}${x.id === 'born' ? `. Turning ${B.age(x.date, x.next)}` : ''}${long && x.hers && (x.how || x.note) ? ` · ${x.how || x.note}` : ''}`);
+const dateRow = (x, long) => row(x.special ? 'special' : x.id === 'born' ? 'born' : x.person ? 'person' : x.hers ? 'event' : 'date', x.person || x.id, C.isBirthday(x) ? `🎂 ${x.name}` : x.special ? `${x.emoji} ${x.name}` : x.name, '', `${when(x.next)}, ${fmt(x.next, long ? { day: 'numeric', month: 'short', year: 'numeric' } : undefined)}${x.id === 'born' ? `. Turning ${B.age(x.date, x.next)}` : ''}${long && x.hers && (x.how || x.note) ? ` · ${x.how || x.note}` : ''}`);
 const wishRow = w => {
   const k = WISH[w.type], on = w.on === 'since' ? (d.since ? 'your anniversary' : '') : datesNow().find(x => x.id === w.on)?.name, gift = w.type === 'Gift', next = k.steps[+w.step + 1];
   const note = [gift && w.detail, gift && w.price, on && `For ${on}`, w.said && `Mentioned ${fmt(w.said)}`, w.note].filter(Boolean).join(' · ');
@@ -489,7 +503,9 @@ const V = {
     const up = [...upcoming().filter(x => x.next >= today()).map(x => [x.next, dateRow(x)]), ...ahead().slice(0, 2).map(m => [m.date, milestoneRow(m)])].sort((a, b) => a[0] < b[0] ? -1 : 1);
     const cyc = d.cycleOn && s.last && s.day <= 90, loves = d.foods.filter(f => f.kind === 'Loves').sort((a, b) => (a.had.at(-1) || '') < (b.had.at(-1) || '') ? -1 : 1)[0];
     const no = d.foods.filter(f => f.kind === 'Allergy'), open = d.wishes.filter(w => w.step === '0'), gift = open.find(w => w.type === 'Gift'), out = open.find(w => w.type !== 'Gift'), occ = C.giftFor(d, today());
-    return `<section class="hero">${d.since ? heart() : cyc ? orb(s) + `<p>${guess(s)}</p>` : n ? `<strong class="count">${when(n.next)}</strong><p>${C.isBirthday(n) ? '🎂 ' : ''}${esc(n.name)}, ${fmt(n.next)}</p>` : `<strong class="count">Start with one thing</strong><p>Add a food she loves or a date to remember.</p>`}${d.since ? '' : '<div class="acts mid"><button data-add="since">Count our days together</button></div>'}</section>
+    const fest = festive(), top = fest && C.countdowns(d, today())[0].date <= C.addDays(today(), 1); // first of all on the day and the day before
+    return `${top ? fest : ''}<section class="hero">${d.since ? heart() : cyc ? orb(s) + `<p>${guess(s)}</p>` : n ? `<strong class="count">${when(n.next)}</strong><p>${C.isBirthday(n) ? '🎂 ' : n.special ? n.emoji + ' ' : ''}${esc(n.name)}, ${fmt(n.next)}</p>` : `<strong class="count">Start with one thing</strong><p>Add a food she loves or a date to remember.</p>`}${d.since ? '' : '<div class="acts mid"><button data-add="since">Count our days together</button></div>'}</section>
+    ${top ? '' : fest}
     ${d.since && cyc ? `<section><h2>Cycle</h2><p class="empty">Day ${s.day} of about ${s.cycle}. ${guess(s)}</p></section>` : ''}
     ${no.length ? `<p class="warn"><b>Allergy:</b> ${no.map(f => esc(f.name)).join(', ')}</p>` : ''}
     ${occ ? `<button class="occ" data-gifts>${G.icon('gift')}<span><b>${C.isBirthday(occ) ? '🎂 ' : ''}${esc(occ.name)}: ${when(occ.date).toLowerCase()}</b>${occ.ideas + occ.bought ? [occ.ideas && `${plural(occ.ideas, 'gift idea')} saved`, occ.bought && `${plural(occ.bought, 'gift')} bought`].filter(Boolean).join(', ') : 'No gift ideas saved yet'}</span></button>` : ''}
@@ -526,10 +542,11 @@ const V = {
     ${done.length ? `<section><h2>Made happen</h2><ul>${done.map(wishRow).join('')}</ul></section>` : ''}`;
   },
   dates() {
-    const hers = upcoming().filter(x => x.hers), all = upcoming().filter(x => !x.hers), next = all.filter(x => x.next >= today()), past = all.filter(x => x.next < today()).reverse(), li = x => dateRow(x, true);
+    const hers = upcoming().filter(x => x.hers), fest = upcoming().filter(x => x.special), all = upcoming().filter(x => !x.hers && !x.special), next = all.filter(x => x.next >= today()), past = all.filter(x => x.next < today()).reverse(), li = x => dateRow(x, true);
     return `<section><div class="head"><h2>Together</h2><button data-add="since">${d.since ? 'Change start' : 'Set start date'}</button></div>${d.since ? `<ul>${ahead().slice(0, 4).map(milestoneRow).join('')}</ul>` : empty('Set the day you got together to see 1 month, 100 days, 1 year and more.')}
-    <div class="acts">${d.since ? '<button id="allm">All milestones to 100 years</button>' : ''}<button class="main" id="remind">Add reminders to my calendar</button></div><p class="small">Saves a file with your milestones for the next two years, your anniversary every year after that, and the dates below. That includes birthdays and her big days, by name. It holds no cycle, food or wishlist details. Add it again after you change a date.</p></section>
+    <div class="acts">${d.since ? '<button id="allm">All milestones to 100 years</button>' : ''}<button class="main" id="remind">Add reminders to my calendar</button></div><p class="small">Saves a file with your milestones for the next two years, your anniversary every year after that, and the dates below. That includes birthdays, special days and her big days, by name. Gift days also remind you a week before. It holds no cycle, food or wishlist details. Add it again after you change a date.</p></section>
     <section><div class="head"><h2>Dates</h2><button class="main" data-add="date">Add</button></div><ul>${next.map(li).join('')}</ul>${next.length ? '' : empty('Add a trip, a concert or anything to look forward to.')}${d.born ? '' : '<div class="acts"><button data-add="born">Add her birthday</button></div>'}</section>
+    <section><div class="head"><h2>Special days</h2><button data-add="special">Choose</button></div><ul>${fest.map(li).join('')}</ul>${fest.length ? '' : empty('All switched off. Tap Choose to count down to Valentine\'s Day, 520, Christmas or New Year.')}</section>
     <section><div class="head"><h2>Her big days</h2><button data-add="event">Add</button></div><ul>${[...hers.filter(x => x.next >= today()), ...hers.filter(x => x.next < today()).reverse()].map(li).join('')}</ul>${hers.length ? '' : empty('Exams, interviews and trips, so you can wish her luck and ask how it went.')}</section>${past.length ? `<section><h2>Past</h2><ul>${past.map(li).join('')}</ul></section>` : ''}`;
   }
 };
@@ -553,6 +570,7 @@ function render() {
   if (tab !== 'people') { map?.stop(); map = null }
   if (tab === 'people') startMap();
   if (tab === 'cycle') startStrip();
+  if (tab === 'today') startClock();
 }
 
 /* ---- change a logged period ---- */

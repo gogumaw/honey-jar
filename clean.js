@@ -1,6 +1,6 @@
 // Saved data and backups are checked here before the app uses them, so a damaged or hostile file can't break it.
 // Anything unexpected is dropped or replaced with a safe value. Good data comes through unchanged.
-import { upgrade, dayNum, isoOf } from './core.js';
+import { upgrade, dayNum, isoOf, SPECIAL } from './core.js';
 import { FIELDS } from './body.js';
 export const PEOPLE = ['Family', 'Friends', 'Pets', 'Work', 'Other'], ORDER = ['Drink', 'Food', 'Dessert', 'Other'], WHEN = ['Sad', 'Stressed', 'Upset', 'Tired', 'Unwell', 'On her period', 'Any time'];
 const text = (v, max = 200) => typeof v === 'string' ? v.slice(0, max) : '';
@@ -51,6 +51,7 @@ function tidy(raw) {
     orders: list(d.orders, x => ({ id: x.id, kind: oneOf(x.kind, ORDER, 'Other'), place: text(x.place), text: text(x.text) || 'Unnamed', note: text(x.note, 2000) })),
     answers: list(d.answers, x => ({ id: x.id, q: text(x.q) || 'Unnamed', text: text(x.text, 2000), date: iso(x.date) || '2000-01-01' })),
     moments: list(d.moments, x => iso(x.date) && { id: x.id, date: x.date, text: text(x.text, 2000) || 'Unnamed' }),
+    special: SPECIAL.map(x => x.id).filter(x => !Array.isArray(raw.special) || raw.special.includes(x)),
     body: { height: within(b.height, 100, 230), expecting: b.expecting === true },
     weighs: list(d.weighs, x => iso(x.date) && { id: x.id, date: x.date, ...Object.fromEntries(FIELDS.map(([k, , , lo, hi]) => [k, within(x[k], lo, hi)])), note: text(x.note, 2000) }) };
 }

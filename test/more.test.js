@@ -50,3 +50,17 @@ test('a group can have any name, and there is a limit to how many', () => {
   const names = ['constructor', 'toString', '__proto__', 'valueOf'], g = groupsOf(names.map((n, i) => ({ ...p('a' + i), group: n }))); a.deepEqual(g.map(x => x.name), names); for (const x of g) a.ok(Number.isInteger(x.colour) && x.colour < 10);
   const many = fewGroups(Array.from({ length: 5000 }, (_, i) => ({ ...p('a' + i), group: 'G' + i }))); a.equal(new Set(many.map(x => x.group)).size, 301); a.equal(many.length, 5000);
 });
+test('special days: countdowns, gifts and switching off', () => {
+  const d = { ...C.blank('Mia'), wishes: [{ id: 'g', type: 'Gift', text: 'Scarf', step: '0', on: 'sp-christmas' }] }, ids = t => C.countdowns(d, t).map(x => x.id);
+  a.deepEqual(ids('2026-12-27'), ['sp-newyear']); a.deepEqual(ids('2026-12-25'), ['sp-christmas', 'sp-newyear']); a.deepEqual(ids('2026-11-24'), []); a.deepEqual(ids('2026-11-25'), ['sp-christmas']); a.deepEqual(ids('2027-01-15'), ['sp-valentine']); a.deepEqual(ids('2027-05-01'), ['sp-520']);
+  const x = C.countdowns(d, '2026-12-01')[0]; a.deepEqual([x.date, x.ideas], ['2026-12-25', 1]); a.equal(C.countdowns(d, '2026-12-27')[0].date, '2027-01-01'); a.equal(C.giftFor(d, '2026-12-01'), null);
+  a.deepEqual(C.countdowns({ ...d, special: [] }, '2026-12-27'), []);
+  const own = { ...d, dates: [{ id: 'c', name: 'Christmas with mum', date: '2020-12-25', yearly: true }] }; a.equal(C.allDates(own).filter(x => /christmas/i.test(x.name)).length, 1);
+});
+test('special days: older data gets them, choices are kept, bad values are dropped', () => {
+  const { special, ...old } = C.blank('A'); a.deepEqual(clean(old).special, special); a.deepEqual(clean({ ...old, special: [] }).special, []); a.deepEqual(clean({ ...old, special: ['sp-520', '<b>', 5, 'sp-520'] }).special, ['sp-520']); a.deepEqual(clean({ ...old, special: 'x' }).special, special);
+});
+test('special days: clock and calendar reminders', () => {
+  a.deepEqual(C.clockTo('2027-01-01', new Date(2026, 11, 30, 22, 58, 57)), [1, 1, 1, 3]); a.deepEqual(C.clockTo('2027-01-01', new Date(2026, 11, 31, 23, 59, 59, 500)), [0, 0, 0, 1]); a.deepEqual(C.clockTo('2027-01-01', new Date(2027, 0, 1, 5)), [0, 0, 0, 0]);
+  const { text, count } = C.calendar(C.blank('A'), '2026-12-27'); a.equal(count, 4); a.equal(text.split('TRIGGER:-P6DT15H').length, 4); a.equal(text.split('TRIGGER:-PT5M').length, 2); a.ok(text.includes('DTSTART;VALUE=DATE:20270101') && text.includes('DTSTART;VALUE=DATE:20270520'));
+});
