@@ -16,7 +16,7 @@ Everything is encrypted and stays on your phone. There is no account, no server 
 ## Features
 
 - **Food and favourites:** foods they love, avoid or are allergic to, plus likes, dislikes and sizes
-- **Her people:** family, friends and pets on a 3D map you can spin, zoom and tap
+- **Her people:** family, friends and pets on a 3D map, with couples and other connections, groups you can open, and search
 - **Support notes:** what helps on a hard day and what to avoid, shown when they are needed
 - **Question of the day:** 75 questions to ask, with the answers saved
 - **Usual orders, little moments and big days:** how they take their coffee, memories that come back later, and a reminder to ask how it went
