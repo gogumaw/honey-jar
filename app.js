@@ -129,15 +129,15 @@ function setCode() { // ask for the passcode, so someone holding an unlocked pho
 /* ---- bottom sheet form ---- */
 function sheet(title, fields, val, onSave, onDelete, extra = '', check) {
   const s = $('#sheet'); let agreed;
-  s.innerHTML = `<form><h2>${esc(title)}</h2>${extra}${fields.map(([k, label, type, opt]) => {
+  s.innerHTML = `<form><h2>${esc(title)}</h2>${extra}${fields.map(([k, label, type, opt, max = 80]) => {
     const v = val[k] ?? '';
     if (type === 'select') return `<label for="s-${k}">${label}</label><select id="s-${k}">${opt.map(o => Array.isArray(o) ? o : [o, o]).map(([o, t]) => `<option value="${esc(o)}"${o === v ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
     if (type === 'say') return `<p>${label}</p>`;
     if (type === 'head') return `<h3>${label}</h3>`;
     if (type === 'num') return `<label for="s-${k}">${label}</label><input id="s-${k}" inputmode="decimal" value="${esc(v)}" maxlength="7" autocomplete="off">`;
     if (type === 'check') return `<label class="check"><input id="s-${k}" type="checkbox"${v ? ' checked' : ''}> ${label}</label>`;
-    if (type === 'area') return `<label for="s-${k}">${label}</label><textarea id="s-${k}" rows="3" maxlength="500">${esc(v)}</textarea>`;
-    return `<label for="s-${k}">${label}</label><input id="s-${k}" type="${type}" value="${esc(v)}" maxlength="80" autocomplete="off"${opt ? ' required' : ''}>`;
+    if (type === 'area') return `<label for="s-${k}">${label}</label><textarea id="s-${k}" rows="3" maxlength="2000">${esc(v)}</textarea>`;
+    return `<label for="s-${k}">${label}</label><input id="s-${k}" type="${type}" value="${esc(v)}" maxlength="${max}" autocomplete="off"${opt ? ' required' : ''}>`;
   }).join('')}${check ? '<p class="err" role="alert"></p>' : ''}<div class="acts">${fields.length ? '<button class="main">Save</button>' : ''}<button type="button" data-x>Close</button>${onDelete ? '<button type="button" class="bad" data-del>Delete</button>' : ''}</div></form>`;
   s.querySelector('[data-x]').onclick = () => s.close();
   if (onDelete) s.querySelector('[data-del]').onclick = () => { s.close(); onDelete() };
@@ -186,7 +186,7 @@ function more() { // forms for the newer lists; `edit` gathers them
     person: id => {
       const it = d.people.find(x => x.id === id), below = new Set([id]); // someone can't be known through a person they introduced
       for (let grew = !!it; grew;) { grew = false; for (const p of d.people) if (below.has(p.via) && !below.has(p.id)) { below.add(p.id); grew = true } }
-      const el = sheet(it ? 'Edit person' : 'Add someone', [['name', 'Name', 'text', 1], ['rel', 'Who are they to her?', 'text'], ['group', 'Group', 'select', [...new Set([...PEOPLE, ...d.people.map(p => p.group)]), ['+', 'New group…']]], ['fresh', 'Name of the new group', 'text'], ['via', 'Known through', 'select', [['', 'Her directly'], ...d.people.filter(p => !below.has(p.id)).map(p => [p.id, p.name])]], ['born', 'Birthday (any year is fine)', 'date'], ['note', 'Good to know', 'area']],
+      const el = sheet(it ? 'Edit person' : 'Add someone', [['name', 'Name', 'text', 1], ['rel', 'Who are they to her?', 'text'], ['group', 'Group', 'select', [...new Set([...PEOPLE, ...d.people.map(p => p.group)]), ['+', 'New group…']]], ['fresh', 'Name of the new group', 'text', 0, 24], ['via', 'Known through', 'select', [['', 'Her directly'], ...d.people.filter(p => !below.has(p.id)).map(p => [p.id, p.name])]], ['born', 'Birthday (any year is fine)', 'date'], ['note', 'Good to know', 'area']],
         it || { name: '', rel: '', group: picked.startsWith('g:') ? picked.slice(2) : d.people.find(p => p.id === picked)?.group || 'Family', via: '', born: '', note: '' }, ({ fresh, ...v }) => change(it ? 'Saved' : 'Added', () => {
           const p = { ...v, group: v.group === '+' ? fresh.slice(0, 24).trim() || 'Other' : v.group, id: it ? id : uid() }; d.people = noLoops(it ? d.people.map(x => x.id === id ? p : x) : [...d.people, p]); picked = p.id; d = C.sameBirthday(d, p);
         }), it && (() => change('Deleted', () => { picked = ''; d.links = d.links.filter(l => l.a !== id && l.b !== id); d.people = d.people.filter(x => x.id !== id).map(x => x.via === id ? { ...x, via: it.via } : x) })), '<p class="small">Keep it kind: only things she would be happy for you to remember.</p>');
@@ -216,7 +216,7 @@ function forToday() { // the small cards on Today
   const t = today(), r = C.recall(d.moments, t), x = d.answers.some(a => a.date === t) ? null : C.questionFor(QUESTIONS, d.answers, t, skip);
   const days = C.followUps(d.dates, t).slice(0, 2).map(e => { const n = C.diff(e.date, t), on = n < 0 ? 'tomorrow' : n ? n === 1 ? 'yesterday' : `${n} days ago` : 'today';
     return card('star', `${esc(e.name)}: ${on}`, `<p>${n < 1 ? 'Wish her luck, or ask how she feels about it.' : 'Ask her how it went.'}${e.note ? ` ${esc(e.note)}.` : ''}</p>`, n < 0 ? '' : `<button class="main" data-edit="event" data-id="${esc(e.id)}">Write it down</button><button data-asked="${esc(e.id)}">Done</button>`) }).join('');
-  return careNow() + days + (r ? card('moment', r.ago, `<p>${esc(r.text)}</p>`, '') : '') + (x ? card('ask', 'Ask her today', `<p class="lead">${esc(x.q)}</p>`, `<button class="main" data-edit="ask" data-id="${QUESTIONS.indexOf(x)}">Save her answer</button><button data-skip>Another one</button>`) : '');
+  return careNow() + days + (r ? card('moment', r.ago, `<p>${esc(r.text.length > 300 ? r.text.slice(0, 280).trimEnd() + '…' : r.text)}</p>`, r.text.length > 300 ? `<button data-edit="moment" data-id="${esc(r.id)}">Read it all</button>` : '') : '') + (x ? card('ask', 'Ask her today', `<p class="lead">${esc(x.q)}</p>`, `<button class="main" data-edit="ask" data-id="${QUESTIONS.indexOf(x)}">Save her answer</button><button data-skip>Another one</button>`) : '');
 }
 const V2 = {
   people() {
@@ -265,7 +265,7 @@ function linkSheet(from, id) { // how two people know each other
 }
 function circleSheet(name) { // name a group and tick who belongs in it
   const old = d.people.some(p => p.group === name) ? name : '', list = [...d.people].sort((a, b) => (b.group === old) - (a.group === old) || a.name.localeCompare(b.name));
-  sheet(old ? 'Edit group' : 'New group', [['circle', 'Group name', 'text', 1], ['h', 'Who is in it?', 'head'], ...list.map((p, i) => ['m' + i, `${esc(p.name)} <small>${esc(p.group)}</small>`, 'check'])], { circle: old, ...Object.fromEntries(list.map((p, i) => ['m' + i, !!old && p.group === old])) },
+  sheet(old ? 'Edit group' : 'New group', [['circle', 'Group name', 'text', 1, 24], ['h', 'Who is in it?', 'head'], ...list.map((p, i) => ['m' + i, `${esc(p.name)} <small>${esc(p.group)}</small>`, 'check'])], { circle: old, ...Object.fromEntries(list.map((p, i) => ['m' + i, !!old && p.group === old])) },
     v => change('Saved', () => { const to = v.circle.slice(0, 24).trim(), on = new Map(list.map((p, i) => [p.id, v['m' + i]])); d.people = d.people.map(p => on.get(p.id) ? { ...p, group: to } : old && p.group === old ? { ...p, group: 'Other' } : p); picked = 'g:' + to }), null,
     `<p class="small">For example University or Climbing gym. Each person is in one group${old ? ', and anyone you untick moves to Other' : ''}.</p>`, v => !v.circle.trim() ? { bad: 'Give the group a name.' } : !list.some((p, i) => v['m' + i]) ? { bad: 'Tick at least one person.' } : null);
 }
@@ -292,7 +292,7 @@ const num = (v, n = 1) => String(+(+v).toFixed(n));
 const badBorn = v => !v ? '' : v > today() || B.age(v, today()) > 110 ? 'Check her birthday.' : B.age(v, today()) < 13 ? 'Check the year she was born.' : '';
 function profileSheet() { // the one place for facts that several pages share
   const was = d.born || d.dates.find(x => C.isHerBirthday(x, d.name))?.date || '';
-  sheet('About her', [['name', 'Her name or nickname', 'text', 1], ['born', 'Her birthday, with the year she was born', 'date'], ...(d.bodyOn ? [['height', 'Height (cm)', 'num'], ['expecting', 'Pregnant or breastfeeding', 'check']] : [])],
+  sheet('About her', [['name', 'Her name or nickname', 'text', 1, 40], ['born', 'Her birthday, with the year she was born', 'date'], ...(d.bodyOn ? [['height', 'Height (cm)', 'num'], ['expecting', 'Pregnant or breastfeeding', 'check']] : [])],
     { name: d.name, born: was, ...d.body }, ({ name, born, ...body }) => change('Saved', () => { d.name = name; d.born = born; if (d.bodyOn) d.body = body; d = C.upgrade(d) }), null,
     `<p class="small">Fill this in once. Your dates, reminders and wishlist use it${d.bodyOn ? ', and so do BMI, healthy weight and metabolic rate. The body sums are for women' : ''}.</p>`,
     v => !v.name ? { bad: 'Add her name or a nickname.' } : badBorn(v.born) ? { bad: badBorn(v.born) } : v.height && !(v.height >= 100 && v.height <= 230) || Number.isNaN(v.height) ? { bad: 'Height should be between 100 and 230 cm.' } : null);
@@ -715,6 +715,14 @@ app.onclick = e => {
   else if (b.id === 'bodyon') change('Body measurements are on', () => { d.bodyOn = true });
   else if (b.id === 'cycon') change('Cycle tracking is on', () => { d.cycleOn = true });
 };
+function countLeft(e) { // near a box's limit, show how much is used, such as 1,850 / 2,000
+  const x = e.target, max = x.maxLength; if (!(max >= 24) || x.id === 'rc') return;
+  let c = x.nextElementSibling; const has = c?.classList.contains('count'), near = x.value.length >= max * .8;
+  if (!near) { if (has) c.remove(); return }
+  if (!has) { c = document.createElement('p'); c.className = 'count'; x.after(c) }
+  c.textContent = `${x.value.length.toLocaleString('en-US')} / ${max.toLocaleString('en-US')}${x.value.length >= max ? ', full' : ''}`; c.classList.toggle('max', x.value.length >= max);
+}
+document.addEventListener('input', countLeft); document.addEventListener('focusin', countLeft);
 app.oninput = e => {
   if (e.target.id === 'who2') { // find someone without redrawing the map
     const t = e.target.value.trim().toLowerCase(), r = t ? d.people.filter(p => (p.name + ' ' + p.rel).toLowerCase().includes(t)).slice(0, 8) : [], el = $('#found'); el.hidden = !t;
