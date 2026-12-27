@@ -136,7 +136,7 @@ function sheet(title, fields, val, onSave, onDelete, extra = '', check) {
     if (type === 'head') return `<h3>${label}</h3>`;
     if (type === 'num') return `<label for="s-${k}">${label}</label><input id="s-${k}" inputmode="decimal" value="${esc(v)}" maxlength="7" autocomplete="off">`;
     if (type === 'check') return `<label class="check"><input id="s-${k}" type="checkbox"${v ? ' checked' : ''}> ${label}</label>`;
-    if (type === 'area') return `<label for="s-${k}">${label}</label><textarea id="s-${k}" rows="3" maxlength="2000">${esc(v)}</textarea>`;
+    if (type === 'area') return `<label for="s-${k}">${label}</label><textarea id="s-${k}" rows="3" maxlength="2000">${esc(v)}</textarea><p class="count">${v.length.toLocaleString('en-US')} / 2,000</p>`;
     return `<label for="s-${k}">${label}</label><input id="s-${k}" type="${type}" value="${esc(v)}" maxlength="${max}" autocomplete="off"${opt ? ' required' : ''}>`;
   }).join('')}${check ? '<p class="err" role="alert"></p>' : ''}<div class="acts">${fields.length ? '<button class="main">Save</button>' : ''}<button type="button" data-x>Close</button>${onDelete ? '<button type="button" class="bad" data-del>Delete</button>' : ''}</div></form>`;
   s.querySelector('[data-x]').onclick = () => s.close();
@@ -715,9 +715,9 @@ app.onclick = e => {
   else if (b.id === 'bodyon') change('Body measurements are on', () => { d.bodyOn = true });
   else if (b.id === 'cycon') change('Cycle tracking is on', () => { d.cycleOn = true });
 };
-function countLeft(e) { // near a box's limit, show how much is used, such as 1,850 / 2,000
+function countLeft(e) { // how much is used, such as 1,850 / 2,000: always on long boxes, and near the limit on short ones
   const x = e.target, max = x.maxLength; if (!(max >= 24) || x.id === 'rc') return;
-  let c = x.nextElementSibling; const has = c?.classList.contains('count'), near = x.value.length >= max * .8;
+  let c = x.nextElementSibling; const has = c?.classList.contains('count'), near = x.tagName === 'TEXTAREA' || x.value.length >= max * .8;
   if (!near) { if (has) c.remove(); return }
   if (!has) { c = document.createElement('p'); c.className = 'count'; x.after(c) }
   c.textContent = `${x.value.length.toLocaleString('en-US')} / ${max.toLocaleString('en-US')}${x.value.length >= max ? ', full' : ''}`; c.classList.toggle('max', x.value.length >= max);
