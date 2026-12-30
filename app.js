@@ -30,9 +30,14 @@ function save() {
 }
 let undoTimer;
 function toast(msg, undo) {
-  const t = $('#toast'); t.innerHTML = `<span>${esc(msg)}</span>${undo ? '<button type="button">Undo</button>' : ''}`; t.hidden = false;
-  if (undo) t.querySelector('button').onclick = () => { t.hidden = true; undo() };
-  clearTimeout(undoTimer); undoTimer = setTimeout(() => t.hidden = true, 6000);
+  const t = $('#toast'); t.innerHTML = `<span>${esc(msg)}</span>${undo ? '<button type="button">Undo</button>' : ''}<button type="button" class="shut" aria-label="Close message">×</button>`; t.hidden = false; t.style.transform = '';
+  const shut = () => { clearTimeout(undoTimer); t.hidden = true }; t.querySelector('.shut').onclick = shut;
+  if (undo) t.querySelector('button').onclick = () => { shut(); undo() };
+  let from = null; // swipe it away sideways or down
+  t.onpointerdown = e => { from = e.target.closest('button') ? null : [e.clientX, e.clientY] };
+  t.onpointermove = e => { if (!from) return; const x = e.clientX - from[0], y = Math.max(0, e.clientY - from[1]); t.style.transform = `translate(${x}px,${y}px)`; if (Math.abs(x) > 60 || y > 30) { from = null; shut() } };
+  t.onpointerup = t.onpointercancel = t.onpointerleave = () => { from = null; t.style.transform = '' };
+  clearTimeout(undoTimer); undoTimer = setTimeout(shut, 6000);
 }
 function change(msg, fn) { // every edit goes through here, so every edit can be undone
   const before = structuredClone(d); fn(); save();
