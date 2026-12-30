@@ -57,31 +57,30 @@ function enter(tabName = 'today') { document.body.classList.remove('out'); d = C
 const passField = (id, label, ac, min = 6) => `<label for="${id}">${label}</label><input id="${id}" type="password" autocomplete="${ac}" required minlength="${min}">`;
 function busy(form, on) { const b = form.querySelector('.main'); b.disabled = on }
 const JAR = '<svg class="jar" viewBox="0 0 96 104" aria-hidden="true"><path d="M20 34h56c8 5 12 12 12 21v27c0 10-7 17-17 17H25C15 99 8 92 8 82V55c0-9 4-16 12-21z" fill="#ffffff14" stroke="#ffd3dc" stroke-width="3"/><path d="M12 60c10-6 20 5 36 0s26-5 36 0v21c0 8-6 14-14 14H26c-8 0-14-6-14-14z" fill="url(#gc)"/><path d="M48 88C35 79 30 73 30 67a9 9 0 0 1 18-3 9 9 0 0 1 18 3c0 6-5 12-18 21z" fill="url(#ga)"/><rect x="17" y="12" width="62" height="19" rx="7" fill="url(#ga)"/></svg>';
-function setupView() {
-  app.innerHTML = `<section class="gate">${JAR}<h2>Honey Jar</h2>
-  <p class="mid">Remember the little things. Everything stays on this phone.</p>
-  <form id="setup"><label for="who">Her name or nickname</label><input id="who" required maxlength="40" autocomplete="off">
-  <label for="bday">Her birthday (optional)</label><input id="bday" type="date">
-  ${passField('p1', 'Choose a passcode', 'new-password', 8)}<p class="small">8 or more characters. Three random words work well.</p>${passField('p2', 'Type it again', 'new-password')}
-  <p class="err" role="alert"></p><button class="main">Create</button></form>
-  <p class="small mid">Next you will get a recovery code. If you lose both, nobody can open your data.</p>
-  <div class="acts"><button id="demo" type="button">Try it with made-up data</button><button id="restore" type="button">Restore a backup</button></div></section>`;
+const passBox = (hint, ac, min = 6) => `<div class="pass"><input id="p1" type="password" autocomplete="${ac}" aria-label="${hint}" placeholder="${hint}" required minlength="${min}"><button type="button" id="peek" aria-pressed="false" aria-label="Show passcode">Show</button></div>`;
+function peek() { // typed once, so it can be checked by looking instead of typing it again
+  $('#peek').onclick = e => { const i = $('#p1'), on = i.type === 'password'; i.type = on ? 'text' : 'password'; e.target.textContent = on ? 'Hide' : 'Show'; e.target.setAttribute('aria-pressed', on); i.focus() };
+}
+function setupView() { // only a passcode: everything about her is added later, inside the app
+  app.innerHTML = `<section class="gate in">${JAR}<h2>Honey Jar</h2><form id="setup">${passBox('Create a passcode', 'new-password', 8)}
+  <p class="err" role="alert"></p><button class="main">Create</button></form><p class="small mid">8 or more characters. Three random words work well.</p>
+  <div class="acts"><button id="restore" type="button">Restore a backup</button>${window.Native ? '' : '<button id="demo" type="button">Try it with made-up data</button>'}</div></section>`;
+  peek();
   $('#setup').onsubmit = async e => {
-    e.preventDefault(); const f = e.target, weak = badBorn($('#bday').value) || weakPass($('#p1').value);
+    e.preventDefault(); const f = e.target, pass = $('#p1').value, weak = weakPass(pass);
     if (weak) return f.querySelector('.err').textContent = weak;
-    if ($('#p1').value !== $('#p2').value) return f.querySelector('.err').textContent = 'The passcodes don\'t match.';
-    busy(f, true); const name = $('#who').value.trim() || 'Her', born = $('#bday').value;
-    try { const pass = $('#p1').value; head = C.newSalt(); key = await C.makeKey(pass, head); d = { ...C.blank(name), born }; navigator.storage?.persist?.().catch(() => {}); enter(); await save(); codeSheet(pass, 'Save your recovery code', 'If you ever forget your passcode, this code lets you choose a new one.', 'Recovery code is on') }
+    busy(f, true); $('#p1').type = 'password';
+    try { head = C.newSalt(); key = await C.makeKey(pass, head); d = C.blank('Her'); navigator.storage?.persist?.().catch(() => {}); enter(); await save(); codeSheet(pass, 'Save your recovery code', 'If you ever forget your passcode, this code lets you choose a new one. If you lose both, nobody can open your data.', 'Recovery code is on') }
     catch { f.querySelector('.err').textContent = 'This browser can\'t encrypt here. Open the app over https.'; busy(f, false) }
   };
-  $('#demo').onclick = startDemo; $('#restore').onclick = pickBackup;
+  if ($('#demo')) $('#demo').onclick = startDemo; $('#restore').onclick = pickBackup;
 }
 function startDemo() { isDemo = true; d = C.demo(today()); enter() }
 function unlockView() {
-  app.innerHTML = `<section class="gate in">${JAR}<h2>Honey Jar</h2><form id="unlock"><div class="pass"><input id="p1" type="password" autocomplete="current-password" aria-label="Passcode" placeholder="Passcode" required><button type="button" id="peek" aria-pressed="false" aria-label="Show passcode">Show</button></div>
+  app.innerHTML = `<section class="gate in">${JAR}<h2>Honey Jar</h2><form id="unlock">${passBox('Passcode', 'current-password', 1)}
   <p class="err" role="alert"></p><button class="main">Unlock</button></form><div class="acts"><button id="forgot" type="button">Forgot passcode?</button></div></section>`;
   $('#forgot').onclick = () => forgotView();
-  $('#peek').onclick = e => { const i = $('#p1'), on = i.type === 'password'; i.type = on ? 'text' : 'password'; e.target.textContent = on ? 'Hide' : 'Show'; e.target.setAttribute('aria-pressed', on); i.focus() };
+  peek();
   $('#unlock').onsubmit = async e => {
     e.preventDefault(); if (document.documentElement.dataset.demo) return startDemo(); // only a preview there, so anything opens it
     const f = e.target; busy(f, true); $('#p1').type = 'password'; let got;
@@ -95,15 +94,15 @@ function forgotView(code = '') { // with a code, choose a new passcode; without 
   let has = false; try { has = !!C.readBox(stored()).rec } catch { }
   app.innerHTML = `<section class="gate">${JAR}<h2>${code ? 'Choose a new passcode' : 'Forgot your passcode?'}</h2>${has ? `<p class="mid">${code ? 'Your code worked. Now choose a passcode you will remember.' : 'Type your newest recovery code and choose a new passcode. Nothing will be lost.'}</p><form id="recover">
   <div${code ? ' hidden' : ''}><label for="rc">Recovery code</label><input id="rc" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="60" value="${esc(code)}" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX"></div>
-  ${passField('p1', 'New passcode (8 or more characters)', 'new-password', 8)}${passField('p2', 'Type it again', 'new-password')}<p class="err" role="alert"></p><button class="main">Save new passcode</button></form>` : '<p class="mid">No recovery code was set up on this phone, so the passcode can\'t be reset. You can restore a backup if you remember the passcode or recovery code it was made with.</p>'}
+  ${passBox('New passcode', 'new-password', 8)}<p class="err" role="alert"></p><button class="main">Save new passcode</button></form><p class="small mid">8 or more characters. Three random words work well.</p>` : '<p class="mid">No recovery code was set up on this phone, so the passcode can\'t be reset. You can restore a backup if you remember the passcode or recovery code it was made with.</p>'}
   <div class="acts"><button id="back" type="button">Back</button><button id="restore" type="button">Restore a backup</button><button id="fresh" type="button" class="bad">Erase and start again</button></div></section>`;
   $('#back').onclick = unlockView; $('#restore').onclick = pickBackup; $('#fresh').onclick = eraseAll;
+  if (has) peek();
   if (has) $('#recover').onsubmit = async e => {
     e.preventDefault(); const f = e.target, err = f.querySelector('.err'), right = C.readCode($('#rc').value), pass = $('#p1').value, weak = weakPass(pass);
     if (!right) return err.textContent = 'Check the code. It has 24 letters and numbers.';
     if (weak) return err.textContent = weak;
-    if (pass !== $('#p2').value) return err.textContent = 'The passcodes don\'t match.';
-    busy(f, true); err.textContent = '';
+    busy(f, true); err.textContent = ''; $('#p1').type = 'password';
     try {
       const got = await C.unlock(stored(), right, true), data = clean(got.data), safe = await C.protect(pass, right);
       d = data; key = safe.key; head = safe.head; enter(); await save(); // the old code still works until the new one is confirmed
@@ -111,10 +110,10 @@ function forgotView(code = '') { // with a code, choose a new passcode; without 
     } catch { err.textContent = 'That code didn\'t work. If you have more than one, use the newest.'; busy(f, false) }
   };
 }
-const eraseAll = () => confirmSheet('Erase everything?', 'This deletes all data on this phone and can\'t be undone. Saved backup files are not affected.', 'Erase', async () => { await queue; localStorage.removeItem(STORE); localStorage.removeItem(LATER); lock() });
+const eraseAll = () => confirmSheet('Erase everything?', 'This deletes all data on this phone and can\'t be undone. Saved backup files are not affected.', 'Erase', async () => { await queue; localStorage.removeItem(STORE); localStorage.removeItem(LATER); localStorage.removeItem(NAMED); lock() });
 
 /* ---- recovery code ---- */
-const LATER = STORE + '-code-later';
+const LATER = STORE + '-code-later', NAMED = STORE + '-name-later';
 function codeSheet(pass, title, text, done) { // nothing changes until the person says the code is saved
   const code = C.newCode();
   const el = sheet(title, [], {}, () => {}, null, `<p>${text}</p><p class="code" data-code>${code.split('-').map(x => `<span>${x}</span>`).join(' ')}</p><div class="acts"><button type="button" id="copy">Copy code</button></div>
@@ -518,6 +517,7 @@ const V = {
     ${no.length ? `<p class="warn"><b>Allergy:</b> ${no.map(f => esc(f.name)).join(', ')}</p>` : ''}
     ${occ ? `<button class="occ" data-gifts>${G.icon('gift')}<span><b>${C.isBirthday(occ) ? '🎂 ' : ''}${esc(occ.name)}: ${when(occ.date).toLowerCase()}</b>${occ.ideas + occ.bought ? [occ.ideas && `${plural(occ.ideas, 'gift idea')} saved`, occ.bought && `${plural(occ.bought, 'gift')} bought`].filter(Boolean).join(', ') : 'No gift ideas saved yet'}</span></button>` : ''}
     ${forToday()}
+    ${!isDemo && d.name === 'Her' && !localStorage.getItem(NAMED) ? '<section class="odd"><h3>Make it hers</h3><p>Add her name and birthday if you like. They are locked with your passcode, like everything else here.</p><div class="acts"><button class="main" data-profile>Add</button><button data-unnamed>No thanks</button></div></section>' : ''}
     ${!isDemo && !head?.rec && !localStorage.getItem(LATER) ? '<section class="odd"><h3>In case you forget your passcode</h3><p>Set up a recovery code now. It can\'t be added after you forget.</p><div class="acts"><button class="main" data-setcode>Set it up</button><button data-later>Not now</button></div></section>' : ''}
     <section><h2>Coming up</h2><ul>${up.slice(0, 4).map(x => x[1]).join('')}</ul>${up.length ? '' : empty('No dates yet.')}</section>
     ${loves || gift || out ? `<section><h2>Ideas for you</h2><ul>${loves ? row('food', loves.id, `Get her ${loves.name}`, '', loves.had.length ? `Last had ${fmt(loves.had.at(-1))}. ${loves.note}` : loves.note) : ''}${gift ? row('wish', gift.id, `Gift: ${gift.text}`, '', [gift.detail, gift.note].filter(Boolean).join(' · ')) : ''}${out ? row('wish', out.id, `${out.type === 'Place' ? 'Take her to' : 'Do together'}: ${out.text}`, '', out.note) : ''}</ul></section>` : ''}
@@ -570,7 +570,7 @@ function listView(list, kinds, name, type, none, side, note) {
 }
 function render() {
   dates = null; if (!d) return;
-  $('#title').textContent = d.name; $('#sub').textContent = isDemo ? 'Made-up data, nothing is saved' : fmt(today(), { weekday: 'long', day: 'numeric', month: 'long' });
+  $('#title').textContent = d.name === 'Her' ? 'Honey Jar' : d.name; $('#sub').textContent = isDemo ? 'Made-up data, nothing is saved' : fmt(today(), { weekday: 'long', day: 'numeric', month: 'long' });
   document.querySelectorAll('nav [data-tab]').forEach(b => (b.dataset.tab === tab || b.dataset.tab === 'food' && HER.some(x => x[0] === tab)) ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
   app.innerHTML = V[tab]();
   document.body.classList.remove('fixed');
@@ -721,6 +721,7 @@ app.onclick = e => {
   else if (x.pick) goTo(+x.pick, true);
   else if (x.phase) { const s = C.cycleStats(d.periods, today()); for (let n = 1; n <= span(s); n++) if (C.phaseOf(n, s) === x.phase) { goTo(n, true); break } }
   else if ('setcode' in x) setCode();
+  else if ('unnamed' in x) { localStorage.setItem(NAMED, '1'); render() }
   else if ('later' in x) { localStorage.setItem(LATER, '1'); render() }
   else if ('how' in x) howSheet();
   else if ('feels' in x) feelSheet();
