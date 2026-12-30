@@ -45,25 +45,26 @@ function change(msg, fn) { // every edit goes through here, so every edit can be
 }
 
 /* ---- lock and first run ---- */
-function lock() {
+function lock(show) { // 'login' shows the login page in the demo, which normally skips it
   d = key = head = null; isDemo = false; q = ''; kind = 'All'; tab = 'today';
   map?.stop(); map = null; M.forget(); dates = null; picked = ''; skip = 0; mapSeen = false; document.body.classList.remove('fixed');
   $('#sheet').close(); $('#sheet').innerHTML = $('#toast').innerHTML = ''; $('#toast').hidden = true; $('nav').hidden = true; $('#gear').hidden = true;
   $('#title').textContent = 'Honey Jar'; $('#sub').textContent = '';
-  if (document.documentElement.dataset.demo) return startDemo();
-  stored() ? unlockView() : setupView();
+  if (document.documentElement.dataset.demo && show !== 'login') return startDemo();
+  document.body.classList.add('out'); stored() || show === 'login' ? unlockView() : setupView(); scrollTo(0, 0);
 }
-function enter(tabName = 'today') { d = C.upgrade(d); tab = tabName; sel = 0; month = today().slice(0, 7); $('nav').hidden = false; $('#gear').hidden = false; render(); scrollTo(0, 0) }
+function enter(tabName = 'today') { document.body.classList.remove('out'); d = C.upgrade(d); tab = tabName; sel = 0; month = today().slice(0, 7); $('nav').hidden = false; $('#gear').hidden = false; render(); scrollTo(0, 0) }
 const passField = (id, label, ac, min = 6) => `<label for="${id}">${label}</label><input id="${id}" type="password" autocomplete="${ac}" required minlength="${min}">`;
 function busy(form, on) { const b = form.querySelector('.main'); b.disabled = on }
+const JAR = '<svg class="jar" viewBox="0 0 96 104" aria-hidden="true"><path d="M20 34h56c8 5 12 12 12 21v27c0 10-7 17-17 17H25C15 99 8 92 8 82V55c0-9 4-16 12-21z" fill="#ffffff14" stroke="#ffd3dc" stroke-width="3"/><path d="M12 60c10-6 20 5 36 0s26-5 36 0v21c0 8-6 14-14 14H26c-8 0-14-6-14-14z" fill="url(#gc)"/><path d="M48 88C35 79 30 73 30 67a9 9 0 0 1 18-3 9 9 0 0 1 18 3c0 6-5 12-18 21z" fill="url(#ga)"/><rect x="17" y="12" width="62" height="19" rx="7" fill="url(#ga)"/></svg>';
 function setupView() {
-  app.innerHTML = `<section class="gate"><h2>Remember the little things</h2>
-  <p>Favourite foods, dates and what makes her happy, kept on this phone only.</p>
+  app.innerHTML = `<section class="gate">${JAR}<h2>Honey Jar</h2>
+  <p class="mid">Remember the little things. Everything stays on this phone.</p>
   <form id="setup"><label for="who">Her name or nickname</label><input id="who" required maxlength="40" autocomplete="off">
   <label for="bday">Her birthday (optional)</label><input id="bday" type="date">
-  ${passField('p1', 'Choose a passcode (8 or more characters)', 'new-password', 8)}<p class="small">Three random words are strong and easy to remember.</p>${passField('p2', 'Type it again', 'new-password')}
+  ${passField('p1', 'Choose a passcode', 'new-password', 8)}<p class="small">8 or more characters. Three random words work well.</p>${passField('p2', 'Type it again', 'new-password')}
   <p class="err" role="alert"></p><button class="main">Create</button></form>
-  <p class="small">The passcode encrypts everything. Next you will get a recovery code, in case you forget it. Without either one, the data is gone.</p>
+  <p class="small mid">Next you will get a recovery code. If you lose both, nobody can open your data.</p>
   <div class="acts"><button id="demo" type="button">Try it with made-up data</button><button id="restore" type="button">Restore a backup</button></div></section>`;
   $('#setup').onsubmit = async e => {
     e.preventDefault(); const f = e.target, weak = badBorn($('#bday').value) || weakPass($('#p1').value);
@@ -77,11 +78,13 @@ function setupView() {
 }
 function startDemo() { isDemo = true; d = C.demo(today()); enter() }
 function unlockView() {
-  app.innerHTML = `<section class="gate"><h2>Welcome back</h2><form id="unlock">${passField('p1', 'Passcode', 'current-password')}
+  app.innerHTML = `<section class="gate in">${JAR}<h2>Honey Jar</h2><form id="unlock"><div class="pass"><input id="p1" type="password" autocomplete="current-password" aria-label="Passcode" placeholder="Passcode" required><button type="button" id="peek" aria-pressed="false" aria-label="Show passcode">Show</button></div>
   <p class="err" role="alert"></p><button class="main">Unlock</button></form><div class="acts"><button id="forgot" type="button">Forgot passcode?</button></div></section>`;
   $('#forgot').onclick = () => forgotView();
+  $('#peek').onclick = e => { const i = $('#p1'), on = i.type === 'password'; i.type = on ? 'text' : 'password'; e.target.textContent = on ? 'Hide' : 'Show'; e.target.setAttribute('aria-pressed', on); i.focus() };
   $('#unlock').onsubmit = async e => {
-    e.preventDefault(); const f = e.target; busy(f, true); let got;
+    e.preventDefault(); if (document.documentElement.dataset.demo) return startDemo(); // only a preview there, so anything opens it
+    const f = e.target; busy(f, true); $('#p1').type = 'password'; let got;
     try { got = await C.unlock(stored(), $('#p1').value) }
     catch { f.querySelector('.err').textContent = 'That passcode didn\'t work.'; busy(f, false); return $('#p1').select() }
     try { d = clean(got.data) } catch { f.querySelector('.err').textContent = 'The saved data is damaged. Tap Forgot passcode to restore a backup.'; return busy(f, false) }
@@ -90,9 +93,9 @@ function unlockView() {
 }
 function forgotView(code = '') { // with a code, choose a new passcode; without one, a backup or a fresh start
   let has = false; try { has = !!C.readBox(stored()).rec } catch { }
-  app.innerHTML = `<section class="gate"><h2>${code ? 'Choose a new passcode' : 'Forgot your passcode?'}</h2>${has ? `<p>${code ? 'Your code worked. Now choose a passcode you will remember.' : 'Type your newest recovery code and choose a new passcode. Nothing will be lost.'}</p><form id="recover">
+  app.innerHTML = `<section class="gate">${JAR}<h2>${code ? 'Choose a new passcode' : 'Forgot your passcode?'}</h2>${has ? `<p class="mid">${code ? 'Your code worked. Now choose a passcode you will remember.' : 'Type your newest recovery code and choose a new passcode. Nothing will be lost.'}</p><form id="recover">
   <div${code ? ' hidden' : ''}><label for="rc">Recovery code</label><input id="rc" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="60" value="${esc(code)}" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX"></div>
-  ${passField('p1', 'New passcode (8 or more characters)', 'new-password', 8)}${passField('p2', 'Type it again', 'new-password')}<p class="err" role="alert"></p><button class="main">Save new passcode</button></form>` : '<p>No recovery code was set up on this phone, so the passcode can\'t be reset. You can restore a backup if you remember the passcode or recovery code it was made with.</p>'}
+  ${passField('p1', 'New passcode (8 or more characters)', 'new-password', 8)}${passField('p2', 'Type it again', 'new-password')}<p class="err" role="alert"></p><button class="main">Save new passcode</button></form>` : '<p class="mid">No recovery code was set up on this phone, so the passcode can\'t be reset. You can restore a backup if you remember the passcode or recovery code it was made with.</p>'}
   <div class="acts"><button id="back" type="button">Back</button><button id="restore" type="button">Restore a backup</button><button id="fresh" type="button" class="bad">Erase and start again</button></div></section>`;
   $('#back').onclick = unlockView; $('#restore').onclick = pickBackup; $('#fresh').onclick = eraseAll;
   if (has) $('#recover').onsubmit = async e => {
@@ -639,8 +642,8 @@ function daySheet(day) {
 function settings() {
   const el = sheet('Settings', [['cycleOn', 'Cycle tracking (she knows and agrees)', 'check'], ['fertileOn', 'Show fertile days and chance of pregnancy (she agrees)', 'check'], ['bodyOn', 'Body measurements (she wants this)', 'check']], d,
     v => change('Saved', () => Object.assign(d, v)), null,
-    `<div class="acts"><button type="button" data-s="about">Name, birthday and details</button><button type="button" data-s="lock">${document.documentElement.dataset.demo ? 'Reset the demo' : isDemo ? 'Leave the demo' : 'Lock now'}</button>${isDemo ? '' : '<button type="button" data-s="backup">Save a backup</button><button type="button" data-s="restore">Restore a backup</button><button type="button" data-s="pass">Change passcode</button><button type="button" data-s="code">' + (head?.rec ? 'New recovery code' : 'Set up recovery code') + '</button><button type="button" class="bad" data-s="cyc">Delete cycle data</button><button type="button" class="bad" data-s="bod">Delete body data</button><button type="button" class="bad" data-s="wipe">Erase everything</button>'}</div>`);
-  const go = { about: profileSheet, lock: () => queue.then(lock), backup, restore: pickBackup, pass: changePass, code: setCode,
+    `<div class="acts"><button type="button" data-s="about">Name, birthday and details</button><button type="button" data-s="lock">${document.documentElement.dataset.demo ? 'Reset the demo' : isDemo ? 'Leave the demo' : 'Lock now'}</button>${document.documentElement.dataset.demo ? '<button type="button" data-s="login">See the login page</button>' : ''}${isDemo ? '' : '<button type="button" data-s="backup">Save a backup</button><button type="button" data-s="restore">Restore a backup</button><button type="button" data-s="pass">Change passcode</button><button type="button" data-s="code">' + (head?.rec ? 'New recovery code' : 'Set up recovery code') + '</button><button type="button" class="bad" data-s="cyc">Delete cycle data</button><button type="button" class="bad" data-s="bod">Delete body data</button><button type="button" class="bad" data-s="wipe">Erase everything</button>'}</div>`);
+  const go = { about: profileSheet, lock: () => queue.then(lock), login: () => lock('login'), backup, restore: pickBackup, pass: changePass, code: setCode,
     bod: () => change('Body data deleted', () => { const x = C.blank(''); d.body = x.body; d.weighs = []; d.bodyOn = false }),
     cyc: () => change('Cycle data deleted', () => { d.periods = []; d.notes = {}; d.logs = {}; d.customs = []; d.cycleOn = d.fertileOn = false }),
     wipe: eraseAll };
