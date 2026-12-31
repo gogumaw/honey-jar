@@ -1,5 +1,5 @@
 // Keeps a copy of the app's own files so it opens offline. It never sees your saved data.
-const CACHE = 'little-things-30', FILES = ['./', 'app.js', 'core.js', 'visuals.js', 'body.js', 'clean.js', 'map.js', 'questions.js', 'fonts/yeseva-one.woff2', 'fonts/nunito.woff2', 'style.css', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
+const CACHE = 'little-things-31', FILES = ['./', 'app.js', 'core.js', 'visuals.js', 'body.js', 'clean.js', 'map.js', 'questions.js', 'fonts/yeseva-one.woff2', 'fonts/nunito.woff2', 'style.css', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x.startsWith('little-things-') && x !== CACHE).map(x => caches.delete(x)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {

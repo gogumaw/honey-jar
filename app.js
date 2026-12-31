@@ -57,9 +57,12 @@ function enter(tabName = 'today') { document.body.classList.remove('out'); d = C
 const passField = (id, label, ac, min = 6) => `<label for="${id}">${label}</label><input id="${id}" type="password" autocomplete="${ac}" required minlength="${min}">`;
 function busy(form, on) { const b = form.querySelector('.main'); b.disabled = on }
 const JAR = '<svg class="jar" viewBox="0 0 96 104" aria-hidden="true"><path d="M20 34h56c8 5 12 12 12 21v27c0 10-7 17-17 17H25C15 99 8 92 8 82V55c0-9 4-16 12-21z" fill="#ffffff14" stroke="#ffd3dc" stroke-width="3"/><path d="M12 60c10-6 20 5 36 0s26-5 36 0v21c0 8-6 14-14 14H26c-8 0-14-6-14-14z" fill="url(#gc)"/><path d="M48 88C35 79 30 73 30 67a9 9 0 0 1 18-3 9 9 0 0 1 18 3c0 6-5 12-18 21z" fill="url(#ga)"/><rect x="17" y="12" width="62" height="19" rx="7" fill="url(#ga)"/></svg>';
-const passBox = (hint, ac, min = 6) => `<div class="pass"><input id="p1" type="password" autocomplete="${ac}" aria-label="${hint}" placeholder="${hint}" required minlength="${min}"><button type="button" id="peek" aria-pressed="false" aria-label="Show passcode">Show</button></div>`;
-function peek() { // typed once, so it can be checked by looking instead of typing it again
-  $('#peek').onclick = e => { const i = $('#p1'), on = i.type === 'password'; i.type = on ? 'text' : 'password'; e.target.textContent = on ? 'Hide' : 'Show'; e.target.setAttribute('aria-pressed', on); i.focus() };
+const passBox = (hint, ac, min = 6, id = 'p1') => `<div class="pass"><input id="${id}" type="password" autocomplete="${ac}" aria-label="${hint}" placeholder="${hint}" required minlength="${min}"><button type="button" class="peek" aria-pressed="false" aria-label="Show passcode">Show</button></div>`;
+function peek(root = app) { // typed once, so it can be checked by looking instead of typing it again
+  root.querySelector('.peek').onclick = e => { showPass(root, e.target.textContent === 'Show'); e.target.previousElementSibling.focus() };
+}
+function showPass(root, on) {
+  const b = root.querySelector('.peek'); b.previousElementSibling.type = on ? 'text' : 'password'; b.textContent = on ? 'Hide' : 'Show'; b.setAttribute('aria-pressed', on);
 }
 function setupView() { // only a passcode: everything about her is added later, inside the app
   app.innerHTML = `<section class="gate in">${JAR}<h2>Honey Jar</h2><form id="setup">${passBox('Create a passcode', 'new-password', 8)}
@@ -69,7 +72,7 @@ function setupView() { // only a passcode: everything about her is added later, 
   $('#setup').onsubmit = async e => {
     e.preventDefault(); const f = e.target, pass = $('#p1').value, weak = weakPass(pass);
     if (weak) return f.querySelector('.err').textContent = weak;
-    busy(f, true); $('#p1').type = 'password';
+    busy(f, true); showPass(f, false);
     try { head = C.newSalt(); key = await C.makeKey(pass, head); d = C.blank('Her'); navigator.storage?.persist?.().catch(() => {}); enter(); await save(); codeSheet(pass, 'Save your recovery code', 'If you ever forget your passcode, this code lets you choose a new one. If you lose both, nobody can open your data.', 'Recovery code is on') }
     catch { f.querySelector('.err').textContent = 'This browser can\'t encrypt here. Open the app over https.'; busy(f, false) }
   };
@@ -83,7 +86,7 @@ function unlockView() {
   peek();
   $('#unlock').onsubmit = async e => {
     e.preventDefault(); if (document.documentElement.dataset.demo) return startDemo(); // only a preview there, so anything opens it
-    const f = e.target; busy(f, true); $('#p1').type = 'password'; let got;
+    const f = e.target; busy(f, true); showPass(f, false); let got;
     try { got = await C.unlock(stored(), $('#p1').value) }
     catch { f.querySelector('.err').textContent = 'That passcode didn\'t work.'; busy(f, false); return $('#p1').select() }
     try { d = clean(got.data) } catch { f.querySelector('.err').textContent = 'The saved data is damaged. Tap Forgot passcode to restore a backup.'; return busy(f, false) }
@@ -102,7 +105,7 @@ function forgotView(code = '') { // with a code, choose a new passcode; without 
     e.preventDefault(); const f = e.target, err = f.querySelector('.err'), right = C.readCode($('#rc').value), pass = $('#p1').value, weak = weakPass(pass);
     if (!right) return err.textContent = 'Check the code. It has 24 letters and numbers.';
     if (weak) return err.textContent = weak;
-    busy(f, true); err.textContent = ''; $('#p1').type = 'password';
+    busy(f, true); err.textContent = ''; showPass(f, false);
     try {
       const got = await C.unlock(stored(), right, true), data = clean(got.data), safe = await C.protect(pass, right);
       d = data; key = safe.key; head = safe.head; enter(); await save(); // the old code still works until the new one is confirmed
@@ -683,12 +686,16 @@ function pickBackup() {
   };
   i.click();
 }
-function changePass() {
-  const el = sheet('Change passcode', [], {}, () => {}, null, `${passField('n1', 'New passcode (8 or more characters)', 'new-password', 8)}${passField('n2', 'Type it again', 'new-password')}<p class="err" role="alert"></p><div class="acts"><button class="main" type="submit">Change</button></div><p class="small">${head?.rec ? 'You will get a new recovery code too. ' : ''}Older backups still open with the passcode and code you had when you made them.</p>`);
+function changePass() { // asks for the current one, so someone holding an unlocked phone can't lock the owner out
+  const el = sheet('Change passcode', [], {}, () => {}, null, `${passField('n0', 'Current passcode', 'current-password', 1)}<label for="n1">New passcode</label>${passBox('8 or more characters', 'new-password', 8, 'n1')}<p class="err" role="alert"></p><div class="acts"><button class="main" type="submit">Change</button></div><p class="small">${head?.rec ? 'You will get a new recovery code too. ' : ''}Older backups still open with the passcode and code you had when you made them.</p>`);
+  peek(el); el.querySelector('#n1').removeAttribute('aria-label');
   el.querySelector('form').onsubmit = async e => {
-    e.preventDefault(); const a = el.querySelector('#n1').value, weak = weakPass(a);
-    if (weak) return el.querySelector('.err').textContent = weak;
-    if (a !== el.querySelector('#n2').value) return el.querySelector('.err').textContent = 'The passcodes don\'t match.';
+    e.preventDefault(); const b = el.querySelector('.main'), err = el.querySelector('.err'), old = el.querySelector('#n0').value, a = el.querySelector('#n1').value, weak = weakPass(a);
+    if (weak) return err.textContent = weak;
+    if (a === old) return err.textContent = 'That is the same passcode. Choose a different one.';
+    b.disabled = true; err.textContent = ''; showPass(el, false);
+    try { await queue; await C.unlock(stored(), old) } catch { b.disabled = false; return err.textContent = `Your current passcode is not right.${head?.rec ? ' If you forgot it, lock the app and use your recovery code.' : ''}` }
+    if (!d || !el.open) return; // locked or closed while checking
     if (head?.rec) { el.close(); return codeSheet(a, 'Save your new recovery code', 'Your new passcode starts working when you finish this step. Until then, the old passcode and code still work.', 'Passcode and recovery code changed') }
     const s = C.newSalt(), k = await C.makeKey(a, s); if (!d) return; head = s; key = k; el.close(); await save(); toast('Passcode changed');
   };
