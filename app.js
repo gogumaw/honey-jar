@@ -9,6 +9,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};
 const uid = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), x => x.toString(16).padStart(2, '0')).join('');
 const formats = new Map(), SHORT = { day: 'numeric', month: 'short' }; // building a date formatter is slow, so each kind is made once and kept
 const fmt = (iso, o = SHORT) => { const k = JSON.stringify(o); if (!formats.has(k)) formats.set(k, new Intl.DateTimeFormat(undefined, { ...o, timeZone: 'UTC' })); return formats.get(k).format(C.dayNum(iso) * 864e5) };
+const full = iso => fmt(iso, { day: 'numeric', month: 'short', year: 'numeric' }); // for past dates, which can be from any year
 let dates = null; const datesNow = () => dates ||= C.allDates(d); // worked out once each time a page is drawn
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const FOOD = ['Loves', 'Okay', 'Avoid', 'Allergy'], THING = ['Loves', 'Dislikes', 'Sizes', 'Other'];
@@ -340,7 +341,7 @@ function weighSheet(id) {
       for (const [k, name, unit, lo, hi] of B.FIELDS) if (v[k] !== '' && !(v[k] >= lo && v[k] <= hi)) return { bad: `${name} should be a number from ${lo} to ${hi}${unit ? ' ' + unit : ''}.` };
       if (v.weight && (v.muscle || 0) + (v.bone || 0) > v.weight) return { bad: 'Muscle and bone add up to more than her weight.' };
       if (d.weighs.some(x => x.date === v.date && x.id !== id)) return { bad: 'There is already an entry for this date. Tap Edit on it to add what is missing.' };
-      const was = B.bigJump(d.weighs, { ...v, id }); return was && { odd: `That is a big change from ${num(was.weight)} kg on ${fmt(was.date)}. Is it right?` };
+      const was = B.bigJump(d.weighs, { ...v, id }); return was && { odd: `That is a big change from ${num(was.weight)} kg on ${full(was.date)}. Is it right?` };
     });
 }
 function bmiBar(b) { // where her BMI sits; the healthy part is marked and labelled, not just coloured
@@ -374,7 +375,7 @@ function bodyView() {
   if (!p.height || !p.born) return `${seg()}<section class="gate"><h2>${p.born ? 'Add her height' : p.height ? 'Add her birthday' : 'Add her height and birthday'}</h2><p>${p.born ? 'Her birthday is already filled in, so height is the only thing left. ' : p.height ? 'Her height is already filled in. ' : ''}Both are needed for BMI and metabolic rate.</p><div class="acts"><button class="main" data-profile>${p.born ? 'Add height' : p.height ? 'Add birthday' : 'Add her details'}</button></div></section>`;
   const tools = `<div class="acts mid"><button class="main" data-weigh="">Add measurements</button><button data-profile>About her</button></div>`;
   if (!m) return `${seg()}<section class="hero"><strong class="count">No entries yet</strong><p>Add her weight, and anything else her scale shows.</p>${tools}</section>`;
-  const rate = B.canRate(p, m.date), y = B.age(p.born, m.date), b = m.weight && B.bmi(m.weight, p.height), [lo, hi] = B.healthyKg(p.height), gone = was ? m.weight - was.weight : 0, old = k => m.on[k] < m.date ? `. From ${fmt(m.on[k])}` : ''; // say when a value is from an earlier entry
+  const rate = B.canRate(p, m.date), y = B.age(p.born, m.date), b = m.weight && B.bmi(m.weight, p.height), [lo, hi] = B.healthyKg(p.height), gone = was ? m.weight - was.weight : 0, old = k => m.on[k] < m.date ? `. From ${full(m.on[k])}` : ''; // say when a value is from an earlier entry
   const stat = (name, value, note = '') => `<li><b>${name}</b><strong>${value}</strong>${note ? `<span>${note}</span>` : ''}</li>`;
   const ranged = (k, name, unit = '') => { if (!m[k]) return ''; const r = rate && B.usual(k, m, p); return stat(name, num(m[k]) + unit, (r ? `${B.place(m[k], r)} (${r[0]} to ${r[1]}${unit})` : '') + old(k)) };
   const tape = (!m.fat || m.on.fat < m.on.waist) && m.waist && m.hip && m.neck ? B.tapeFat(p.height, m.waist, m.hip, m.neck) : NaN;
@@ -384,7 +385,7 @@ function bodyView() {
     m.muscle ? stat('Muscle mass', `${num(m.muscle)} kg`, (mus.weight ? `${Math.round(m.muscle / mus.weight * 100)}% of her weight` : '') + old('muscle')) : '', m.bone ? stat('Bone mass', `${num(m.bone, 2)} kg`, (rate && m.weight ? `Average for her weight is ${B.boneAverage(m.weight)} kg. Not a test of bone strength` : '') + old('bone')) : '', ranged('water', 'Body water', '%'),
     m.bmr ? stat('Metabolic rate', `${num(m.bmr, 0)} kcal a day`, 'From her scale, at complete rest' + old('bmr')) : rate && m.weight ? stat('Metabolic rate', `About ${B.restKcal(m.weight, p.height, y)} kcal a day`, 'Estimated, at complete rest. She needs more than this to live and move') : '',
     m.metAge ? stat('Metabolic age', num(m.metAge, 0), `She is ${y}. Each scale brand works this out differently${old('metAge')}`) : '', m.physique ? stat('Physique rating', `${num(m.physique, 0)} of 9`, `Tanita calls this "${B.RATING[Math.round(m.physique)].toLowerCase()}". It describes fat and muscle, not looks${old('physique')}`) : ''].join('');
-  return `${seg()}<section class="hero"><strong class="count">${m.weight ? num(m.weight) + ' kg' : 'No weight yet'}</strong><p>${m.weight ? fmt(m.on.weight, { day: 'numeric', month: 'long' }) : 'Add it when you can to see her BMI.'}${was ? `. ${Math.abs(gone) < .05 ? 'Same as' : `${num(Math.abs(gone))} kg ${gone > 0 ? 'more' : 'less'} than`} ${fmt(was.date)}` : ''}</p>${rate ? b ? `<h3>BMI</h3>${bmiBar(b)}` : '' : `<p>${p.expecting ? 'BMI and healthy ranges are hidden, because they don\'t apply during pregnancy or breastfeeding. Follow her doctor\'s or midwife\'s advice.' : 'BMI and healthy ranges are hidden, because these are only for adults.'}</p>`}${tools}</section>
+  return `${seg()}<section class="hero"><strong class="count">${m.weight ? num(m.weight) + ' kg' : 'No weight yet'}</strong><p>${m.weight ? full(m.on.weight) : 'Add it when you can to see her BMI.'}${was ? `. ${Math.abs(gone) < .05 ? 'Same as' : `${num(Math.abs(gone))} kg ${gone > 0 ? 'more' : 'less'} than`} ${fmt(was.date)}` : ''}</p>${rate ? b ? `<h3>BMI</h3>${bmiBar(b)}` : '' : `<p>${p.expecting ? 'BMI and healthy ranges are hidden, because they don\'t apply during pregnancy or breastfeeding. Follow her doctor\'s or midwife\'s advice.' : 'BMI and healthy ranges are hidden, because these are only for adults.'}</p>`}${tools}</section>
   <section><h2>Latest results</h2><ul class="stats">${stats}</ul><p class="small">Home scales estimate everything except weight. Water, food and her cycle can shift the numbers, so look at the trend over weeks. Measure at the same time of day. Anything you skipped shows her last reading and its date.</p></section>
   ${trend()}${rate ? `<section><h2>What could help</h2>${B.ideas(list, p, bodyNow()).map(k => B.TIPS[k]).map(([t, x]) => `<div class="odd"><h3>${t}</h3><p>${x}</p></div>`).join('') || empty('Add a recent weight to see suggestions.')}<p class="small">General ideas, not medical advice. Offer to join in, and let her decide. If weight or food starts to cause worry, stop logging and talk to a doctor.</p></section>` : ''}
   <section><h2>All entries</h2><ul>${[...list].reverse().map(x => `<li><button class="row" data-weigh="${esc(x.id)}"><b>${x.weight ? num(x.weight) + ' kg' : 'Weight not added'}</b><span>${[fmt(x.date, { day: 'numeric', month: 'short', year: 'numeric' }), x.fat && `Fat ${num(x.fat)}%`, x.muscle && `Muscle ${num(x.muscle)} kg`, !x.weight && !x.fat && !x.muscle && B.FIELDS.filter(([k]) => x[k]).slice(0, 2).map(([k, n, u]) => `${n} ${num(x[k])}${u && ' ' + u}`).join(', '), x.note && esc(x.note)].filter(Boolean).join(' · ')}</span></button><button class="had" data-weigh="${esc(x.id)}" aria-label="Edit ${fmt(x.date)}">Edit</button></li>`).join('')}</ul></section>`;
@@ -397,7 +398,7 @@ const row = (type, id, title, tag, note, side = '') => `<li><button class="row" 
 const dateRow = (x, long) => row(x.special ? 'special' : x.id === 'born' ? 'born' : x.person ? 'person' : x.hers ? 'event' : 'date', x.person || x.id, C.isBirthday(x) ? `🎂 ${x.name}` : x.special ? `${x.emoji} ${x.name}` : x.name, '', `${when(x.next)}, ${fmt(x.next, long ? { day: 'numeric', month: 'short', year: 'numeric' } : undefined)}${x.id === 'born' ? `. Turning ${B.age(x.date, x.next)}` : ''}${long && x.hers && (x.how || x.note) ? ` · ${x.how || x.note}` : ''}`);
 const wishRow = w => {
   const k = WISH[w.type], on = w.on === 'since' ? (d.since ? 'your anniversary' : '') : datesNow().find(x => x.id === w.on)?.name, gift = w.type === 'Gift', next = k.steps[+w.step + 1];
-  const note = [gift && w.detail, gift && w.price, on && `For ${on}`, w.said && `Mentioned ${fmt(w.said)}`, w.note].filter(Boolean).join(' · ');
+  const note = [gift && w.detail, gift && w.price, on && `For ${on}`, w.said && `Mentioned ${full(w.said)}`, w.note].filter(Boolean).join(' · ');
   return `<li class="wish">${G.icon(k.icon)}${row('wish', w.id, w.text, k.steps[w.step], note, next ? `<button class="had" data-step="${esc(w.id)}" aria-label="Mark ${esc(w.text)} as ${next.toLowerCase()}">${next}?</button>` : '').slice(4)}`;
 };
 const empty = t => `<p class="empty">${t}</p>`;
@@ -523,7 +524,7 @@ const V = {
     ${!isDemo && d.name === 'Her' && !localStorage.getItem(NAMED) ? '<section class="odd"><h3>Make it hers</h3><p>Add her name and birthday if you like. They are locked with your passcode, like everything else here.</p><div class="acts"><button class="main" data-profile>Add</button><button data-unnamed>No thanks</button></div></section>' : ''}
     ${!isDemo && !head?.rec && !localStorage.getItem(LATER) ? '<section class="odd"><h3>In case you forget your passcode</h3><p>Set up a recovery code now. It can\'t be added after you forget.</p><div class="acts"><button class="main" data-setcode>Set it up</button><button data-later>Not now</button></div></section>' : ''}
     <section><h2>Coming up</h2><ul>${up.slice(0, 4).map(x => x[1]).join('')}</ul>${up.length ? '' : empty('No dates yet.')}</section>
-    ${loves || gift || out ? `<section><h2>Ideas for you</h2><ul>${loves ? row('food', loves.id, `Get her ${loves.name}`, '', loves.had.length ? `Last had ${fmt(loves.had.at(-1))}. ${loves.note}` : loves.note) : ''}${gift ? row('wish', gift.id, `Gift: ${gift.text}`, '', [gift.detail, gift.note].filter(Boolean).join(' · ')) : ''}${out ? row('wish', out.id, `${out.type === 'Place' ? 'Take her to' : 'Do together'}: ${out.text}`, '', out.note) : ''}</ul></section>` : ''}
+    ${loves || gift || out ? `<section><h2>Ideas for you</h2><ul>${loves ? row('food', loves.id, `Get her ${loves.name}`, '', loves.had.length ? `Last had ${full(loves.had.at(-1))}. ${loves.note}` : loves.note) : ''}${gift ? row('wish', gift.id, `Gift: ${gift.text}`, '', [gift.detail, gift.note].filter(Boolean).join(' · ')) : ''}${out ? row('wish', out.id, `${out.type === 'Place' ? 'Take her to' : 'Do together'}: ${out.text}`, '', out.note) : ''}</ul></section>` : ''}
     <div class="acts"><button data-add="food">Add food</button><button data-add="thing">Add detail</button><button data-add="wish">Add wish</button><button data-add="date">Add date</button></div>`;
   },
   cycle() {
@@ -543,7 +544,7 @@ const V = {
   },
   food() { return listView('foods', FOOD, x => x.name, 'food', 'What does she love to eat? Add the first one.',
     x => { const had = x.had.includes(today()); return ['Avoid', 'Allergy'].includes(x.kind) ? '' : `<button class="had" data-had="${esc(x.id)}" aria-pressed="${had}">${had ? 'Had today' : 'Ate today'}</button>` },
-    x => [x.note, x.had.length ? `Last had ${fmt(x.had.at(-1))}` : ''].filter(Boolean).join(' · ')) },
+    x => [x.note, x.had.length ? `Last had ${full(x.had.at(-1))}` : ''].filter(Boolean).join(' · ')) },
   loves() { return seg() + aboutHer() + listView('things', THING, x => x.text, 'thing', 'Add something she mentioned, so you remember it later.', () => '', x => x.note) },
   body: bodyView, ...V2,
   wish() {
@@ -589,7 +590,7 @@ const oddText = x => ({ long: `That makes it ${x.n} days long. Periods usually l
 const oddNow = (periods, id) => C.unusual(periods, id).map(oddText).filter(Boolean).join(' ');
 function oddNote() { // under History, when recent entries are outside the usual range
   const list = C.unusual(d.periods).reverse(), s = C.cycleStats(d.periods, today());
-  const lines = list.map(x => x.kind === 'long' ? `${fmt(x.s)}: lasted ${x.n} days (usually 2 to 7).` : `${fmt(x.s)}: started ${x.n} days after the one before (usually 21 to 35).`);
+  const lines = list.map(x => x.kind === 'long' ? `${full(x.s)}: lasted ${x.n} days (usually 2 to 7).` : `${full(x.s)}: started ${x.n} days after the one before (usually 21 to 35).`);
   if (s.last && s.day > 90) lines.unshift(`No period logged for ${s.day - 1} days.`);
   return lines.length ? `<div class="odd"><h3>Outside the usual range</h3>${lines.map(l => `<p>${l}</p>`).join('')}<p class="small">First check that nothing is missing or mistyped. If it is right, it can still be normal for her, but it is worth asking a doctor. Very heavy bleeding or severe pain needs help quickly.</p></div>` : '';
 }
